@@ -15,6 +15,7 @@ from runner import ACTIVE, ALLOWED, ORIGIN, interrupt, jobs, listeners, schedule
 
 SESSION = secrets.token_urlsafe(32)
 HOST = ORIGIN.split("//")[1]
+admission = asyncio.Lock()
 
 
 @asynccontextmanager
@@ -168,10 +169,12 @@ def prepare(fid, rev):
 
 @app.post("/api/workflows/{fid}/runs", status_code=202)
 async def start(fid: str, version: Version):
-    if len(jobs) >= 16:
-        raise HTTPException(429, "等待队列已满")
-    rid, order = await asyncio.to_thread(prepare, fid, version.revision)
-    schedule(rid, order)
+    # Reserve capacity and enqueue atomically across concurrent HTTP requests.
+    async with admission:
+        if len(jobs) >= 16:
+            raise HTTPException(429, "等待队列已满")
+        rid, order = await asyncio.to_thread(prepare, fid, version.revision)
+        schedule(rid, order)
     return {"id": rid}
 
 
