@@ -37,6 +37,7 @@ def stub():
                 stop.wait(6)
                 return
             self.send_response({"bad": 503, "redirect": 302}.get(model, 200))
+            self.send_header("Content-Encoding", "Identity")
             if model == "redirect":
                 self.send_header("Location", BASE + "/other")
             self.end_headers()
@@ -67,7 +68,7 @@ def test_model_flow(client, stub):
     calls, waiting = stub
     sentinel = uuid4().hex
     pid = (
-        client.post("/api/providers", json={"name": "test", "base": BASE, "secret": sentinel})
+        client.post("/api/providers", json={"name": "test", "base": BASE + "/", "secret": sentinel})
         .raise_for_status()
         .json()["id"]
     )
@@ -124,6 +125,10 @@ def test_model_flow(client, stub):
 
 
 def test_loopback_no_key(client, stub):
+    assert (
+        client.post("/api/providers", json={"name": "bad", "base": BASE, "secret": "1"}).status_code
+        == 422
+    )
     calls, _ = stub
     pid = (
         client.post("/api/providers", json={"name": "local", "base": BASE})
@@ -134,5 +139,24 @@ def test_loopback_no_key(client, stub):
         data = {"node": node("n", "ai", "hi", model="mock", provider=pid), "input": {}}
         assert client.post("/api/debug", json=data).status_code == 200
         assert not calls[0][1]
+    finally:
+        client.delete("/api/providers/" + pid)
+
+
+def test_missing_or_corrupt_master_key(client, tmp_path, monkeypatch):
+    import models_api
+
+    pid = (
+        client.post("/api/providers", json={"name": "failure", "base": BASE, "secret": uuid4().hex})
+        .raise_for_status()
+        .json()["id"]
+    )
+    try:
+        monkeypatch.setattr(models_api, "key_path", tmp_path / "missing.key")
+        with pytest.raises(ValueError, match="无法解密"):
+            models_api.resolve(pid)
+        models_api.key_path.write_bytes(b"invalid-test-key")
+        with pytest.raises(ValueError, match="无法解密"):
+            models_api.resolve(pid)
     finally:
         client.delete("/api/providers/" + pid)

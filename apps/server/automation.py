@@ -202,7 +202,7 @@ async def hook(fid: str, request: Request):
             raise HTTPException(413, "请求超过 256 KiB")
         buf.extend(chunk)
     try:
-        payload = json.loads(buf)
+        payload = json.loads(buf) if buf else {}
         if not isinstance(payload, dict) or token in bounded(payload):
             raise ValueError
     except (ValueError, RecursionError) as exc:
@@ -295,7 +295,11 @@ def download(rid: str, ext: Literal["json", "txt", "md"], node: str | None = Non
     )
     return Response(
         text.encode(),
-        media_type={"json": "application/json", "md": "text/markdown", "txt": "text/plain"}[ext],
+        media_type={
+            "json": "application/json; charset=utf-8",
+            "md": "text/markdown",
+            "txt": "text/plain",
+        }[ext],
         headers={
             "Content-Disposition": f'attachment; filename="flowpilot-{rid}.{ext}"',
             "X-Content-Type-Options": "nosniff",

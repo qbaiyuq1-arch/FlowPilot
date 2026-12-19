@@ -85,15 +85,15 @@ def connections():
 
 @router.post("", status_code=201)
 def create(connection: Connection):
-    base = connection.base
+    base = connection.base.strip().rstrip("/")
     key = connection.secret.get_secret_value().strip()
     if (
         base not in endpoints
         or not connection.name.strip()
-        or len(key) > 4096
+        or (key and not 8 <= len(key) <= 4096)
         or any(not 33 <= ord(c) <= 126 for c in key)
     ):
-        raise HTTPException(422, "请核对连接名称、已授权地址和密钥格式")
+        raise HTTPException(422, "请核对名称与地址；密钥须为 8–4096 位可见 ASCII 字符或留空")
     pid = uuid4().hex
     try:
         # Bind the secret to both the provider ID and the exact authorized URL.
@@ -159,7 +159,7 @@ async def complete(pid, model, prompt):
             ) as response:
                 if not response.is_success:
                     raise ValueError(f"模型服务返回 HTTP {response.status_code}")
-                if response.headers.get("content-encoding", "identity") != "identity":
+                if response.headers.get("content-encoding", "identity").lower() != "identity":
                     raise ValueError("模型服务仅支持未压缩响应")
                 data = bytearray()
                 async for part in response.aiter_raw():

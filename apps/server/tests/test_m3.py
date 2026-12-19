@@ -72,6 +72,7 @@ def test_release_webhook_exports(client, flow):
         data = client.get("/api/runs/" + run["id"] + "/export/" + ext).raise_for_status()
         assert (data.json() if ext == "json" else data.content.decode()) == "旧：中文"
         assert "attachment" in data.headers["content-disposition"]
+        assert "charset=utf-8" in data.headers["content-type"]
     fresh = (
         client.post(pub, json={"revision": 2, "webhook": True, "expected": release["id"]})
         .raise_for_status()
@@ -83,6 +84,22 @@ def test_release_webhook_exports(client, flow):
     assert client.delete(pub + "?expected=" + release["id"]).status_code == 409
     client.delete(pub + "?expected=" + fresh["id"]).raise_for_status()
     assert client.post(hook, json={}, headers=headers).status_code == 401
+
+
+def test_empty_hook_and_wrong_token(client, flow):
+    path, doc = flow
+    doc["graph"]["nodes"][1]["value"] = "{{ input }}"
+    client.put(path, json=doc).raise_for_status()
+    result = (
+        client.post(path + "/release", json={"revision": 2, "webhook": True})
+        .raise_for_status()
+        .json()
+    )
+    url = "/hooks/" + doc["id"]
+    assert client.post(url, headers={"Authorization": "Bearer " + "x" * 43}).status_code == 401
+    row = finish(client, client.post(url, headers={"Authorization": "Bearer " + result["token"]}))
+    assert row["steps"][-1]["result"] == {}
+    assert result["token"] not in str(row)
 
 
 def test_cron_restart_and_dedup(client, flow):
