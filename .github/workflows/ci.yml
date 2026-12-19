@@ -56,3 +56,18 @@ jobs:
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$TEST_ORIGIN/api/session"
           uv run pytest -q
           pnpm --dir ../web test:e2e
+      - name: Stage tracked sources and tested UI
+        run: |
+          mkdir bundle
+          git archive HEAD README.md Start-FlowPilot.cmd scripts docs apps | tar -x -C bundle
+          cp .env.example bundle/env.example
+          cp -R apps/web/dist bundle/apps/web/
+          test -s bundle/apps/web/dist/index.html
+          test -s bundle/apps/server/uv.lock
+          test -z "$(find bundle \( -name '.env' -o -name '.local' -o -name '*.key' -o -name '.venv' -o -name node_modules \) -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlowPilot-${{ github.sha }}
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 14

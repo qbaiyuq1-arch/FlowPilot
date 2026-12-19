@@ -76,13 +76,10 @@ def check_config(n: Node):
         raise ValueError("延迟须在 1 至 30000 毫秒之间")
 
 
-def validate(graph: Graph) -> list[Node]:
+def wiring(graph: Graph):
     nodes = {n.id: n for n in graph.nodes}
     if len(nodes) != len(graph.nodes):
         raise ValueError("节点 ID 重复")
-    starts = [n for n in graph.nodes if n.kind == "manual"]
-    if len(starts) != 1 or not any(n.kind in ("output", "export") for n in graph.nodes):
-        raise ValueError("需要一个手动触发节点和至少一个输出节点")
     outgoing = {k: [] for k in nodes}
     incoming = {k: {} for k in nodes}
     for edge in graph.edges:
@@ -102,6 +99,14 @@ def validate(graph: Graph) -> list[Node]:
             raise ValueError("一个输入端口只能接收一条连线")
         incoming[b][edge.targetHandle] = a
         outgoing[a].append(edge)
+    return nodes, outgoing, incoming
+
+
+def validate(graph: Graph) -> list[Node]:
+    nodes, outgoing, incoming = wiring(graph)
+    starts = [n for n in graph.nodes if n.kind == "manual"]
+    if len(starts) != 1 or not any(n.kind in ("output", "export") for n in graph.nodes):
+        raise ValueError("需要一个手动触发节点和至少一个输出节点")
     counts = {k: len(v) for k, v in incoming.items()}
     for n in graph.nodes:
         check_config(n)

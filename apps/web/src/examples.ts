@@ -25,9 +25,10 @@ function link(
 ) {
   return { source, target, sourceHandle, targetHandle };
 }
-export const examples: { name: string; graph: Graph }[] = [
+export const examples: { name: string; description: string; graph: Graph }[] = [
   {
     name: "自动化通知",
+    description: "把传入的消息生成可下载的文本。",
     graph: {
       nodes: [
         point("start", "manual", 0, 0, {
@@ -41,6 +42,7 @@ export const examples: { name: string; graph: Graph }[] = [
   },
   {
     name: "AI 订单摘要",
+    description: "连接模型，生成 Markdown 摘要。",
     graph: {
       nodes: [
         point("start", "manual", 0),
@@ -53,6 +55,7 @@ export const examples: { name: string; graph: Graph }[] = [
   },
   {
     name: "订单条件分流",
+    description: "按金额分两条路径，最后合并。",
     graph: {
       nodes: [
         point("start", "manual", 0),
@@ -90,6 +93,7 @@ export const examples: { name: string; graph: Graph }[] = [
   },
   {
     name: "并行汇总",
+    description: "同时执行两项任务，按端口汇总。",
     graph: {
       nodes: [
         point("start", "manual", 0),
@@ -117,6 +121,7 @@ export const examples: { name: string; graph: Graph }[] = [
   },
   {
     name: "订单商品筛选",
+    description: "从商品数组中筛出数量至少 60 的项。",
     graph: {
       nodes: [
         point("start", "manual", 0),

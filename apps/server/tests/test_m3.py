@@ -3,21 +3,12 @@ import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-import httpx
 import pytest
 from sqlalchemy import select
-from test_dag import graph, node
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("TEST_ORIGIN"), reason="requires a dedicated test server"
 )
-
-
-@pytest.fixture
-def client():
-    with httpx.Client(base_url=os.environ["TEST_ORIGIN"], trust_env=False) as c:
-        c.get("/api/session").raise_for_status()
-        yield c
 
 
 def finish(c, reply):
@@ -28,23 +19,6 @@ def finish(c, reply):
             return row
         time.sleep(0.05)
     pytest.fail("run did not finish")
-
-
-@pytest.fixture
-def flow(client):
-    g = graph(
-        [node("body", "template", "旧：{{ input.text }}")], [("start", "body"), ("body", "end")]
-    )
-    doc = (
-        client.post("/api/workflows", json={"name": "M3 fixture", "graph": g.model_dump()})
-        .raise_for_status()
-        .json()
-    )
-    path = "/api/workflows/" + doc["id"]
-    try:
-        yield path, doc
-    finally:
-        client.delete(path).raise_for_status()
 
 
 def test_release_webhook_exports(client, flow):
