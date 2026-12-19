@@ -1,4 +1,5 @@
 import asyncio
+import os
 import secrets
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -6,12 +7,13 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from sqlalchemy import func, select
 
 from db import ROOT, db, flows, runs, steps
-from engine import Graph, Name, validate
-from runner import ACTIVE, ALLOWED, ORIGIN, interrupt, jobs, listeners, schedule
+from engine import Graph, Name, Node, validate
+from operations import attempt, bounded
+from runner import ACTIVE, ALLOWED, ORIGIN, Job, interrupt, jobs, listeners, request
 
 SESSION = secrets.token_urlsafe(32)
 HOST = ORIGIN.split("//")[1]
@@ -22,10 +24,10 @@ admission = asyncio.Lock()
 async def lifespan(app):
     await asyncio.to_thread(interrupt)
     yield
-    pending = list(jobs)
+    pending = list(jobs.values())
     for job in pending:
-        job.cancel()
-    await asyncio.gather(*pending, return_exceptions=True)
+        job.stop("interrupted")
+    await asyncio.gather(*(job.done for job in pending), return_exceptions=True)
     db.dispose()
 
 
@@ -83,6 +85,40 @@ class Draft(BaseModel):
 
 class Version(BaseModel):
     revision: int
+
+
+class Debug(BaseModel):
+    node: Node
+    input: JsonValue
+    variables: dict[str, JsonValue] = {}
+    outputs: dict[str, JsonValue] = {}
+
+
+debug_limit = asyncio.Semaphore(2)
+
+
+@app.post("/api/debug")
+async def debug(payload: Debug):
+    if debug_limit.locked():
+        raise HTTPException(429, "调试任务已满")
+    async with debug_limit:
+        ctx = {
+            "input": payload.input,
+            "vars": payload.variables,
+            "nodes": {k: {"output": v} for k, v in payload.outputs.items()},
+        }
+        count = 0
+
+        async def notify(attempts):
+            nonlocal count
+            count = attempts
+
+        try:
+            bounded(ctx)
+            result = await attempt(payload.node, ctx, request, notify)
+        except (ValueError, RecursionError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"result": result.value, "branch": result.branch, "attempts": count}
 
 
 def lookup(conn, query):
@@ -155,7 +191,8 @@ def prepare(fid, rev):
         if rev != flow["revision"]:
             raise HTTPException(409, "版本已变化，请刷新后重试")
         try:
-            order = validate(Graph(**flow["graph"]))
+            graph = Graph(**flow["graph"])
+            order = validate(graph)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         rid = uuid4().hex
@@ -164,7 +201,11 @@ def prepare(fid, rev):
                 id=rid, flow=fid, revision=rev, snapshot=flow["graph"], status="queued"
             )
         )
-        return rid, order
+        conn.execute(
+            steps.insert(),
+            [dict(run=rid, position=i, node=n.id, status="queued") for i, n in enumerate(order)],
+        )
+        return rid, graph, order
 
 
 @app.post("/api/workflows/{fid}/runs", status_code=202)
@@ -173,9 +214,21 @@ async def start(fid: str, version: Version):
     async with admission:
         if len(jobs) >= 16:
             raise HTTPException(429, "等待队列已满")
-        rid, order = await asyncio.to_thread(prepare, fid, version.revision)
-        schedule(rid, order)
+        rid, graph, order = await asyncio.to_thread(prepare, fid, version.revision)
+        jobs[rid] = Job(rid, graph, order)
     return {"id": rid}
+
+
+@app.post("/api/runs/{rid}/cancel")
+async def cancel(rid: str):
+    job = jobs.get(rid)
+    if job:
+        job.stop("cancelled")
+        return {"status": await asyncio.shield(job.done)}
+    status = await asyncio.to_thread(current, rid)
+    if not status:
+        raise HTTPException(404, "运行不存在")
+    return {"status": status}
 
 
 @app.get("/api/workflows/{fid}/runs")
@@ -224,7 +277,10 @@ async def events(ws: WebSocket, rid: str):
             await ws.send_json(item)
             if not item.get("node") and item["status"] not in ACTIVE:
                 break
-            item = await asyncio.wait_for(queue.get(), timeout=30)
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=20)
+            except TimeoutError:
+                item = {"status": await asyncio.to_thread(current, rid)}
         await ws.close()
     except (WebSocketDisconnect, TimeoutError):
         pass
@@ -234,4 +290,5 @@ async def events(ws: WebSocket, rid: str):
             del listeners[rid]
 
 
-app.mount("/", StaticFiles(directory=ROOT / "apps/web/dist", html=True, check_dir=False))
+dist = "dist-m2" if os.getenv("FLOWPILOT_DIST") == "dist-m2" else "dist"
+app.mount("/", StaticFiles(directory=ROOT / "apps/web" / dist, html=True, check_dir=False))

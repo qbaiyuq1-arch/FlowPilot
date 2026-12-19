@@ -40,7 +40,9 @@ def test_api():
             assert c.post(path + "/runs", json={"revision": 1}).status_code == 409
             second = wait_for(c.post(path + "/runs", json={"revision": 2}).json()["id"])
             assert second["status"] == "failed"
-            assert second["steps"][-1]["node"] == "extract"
+            assert second["steps"][-2]["node"] == "extract"
+            assert second["steps"][-2]["status"] == "failed"
+            assert second["steps"][-1]["status"] == "blocked"
             assert len(c.get(path + "/runs").json()) == 2
         finally:
             c.delete(path).raise_for_status()

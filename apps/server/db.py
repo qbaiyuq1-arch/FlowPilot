@@ -48,5 +48,8 @@ steps = Table(
     Column("status", String, nullable=False),
     Column("ms", Integer),
     Column("result", JSONB),
+    Column("input", JSONB),
+    Column("branch", String),
+    Column("attempts", Integer),
     Column("error", String),
 )
