@@ -15,6 +15,7 @@ node_modules/
 dist/
 dist-m2/
 dist-m3/
+dist-m4/
 test-results/
 playwright-report/
 .vscode/

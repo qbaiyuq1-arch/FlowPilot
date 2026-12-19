@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 
 import automation
 import models_api
+import workspace
 from db import ROOT, db, flows, runs, steps
 from engine import Graph, Name, Node
 from operations import attempt, bounded
@@ -41,6 +42,7 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(automation.router)
 app.include_router(models_api.router)
+app.include_router(workspace.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -291,5 +293,7 @@ async def events(ws: WebSocket, rid: str):
             del listeners[rid]
 
 
-dist = "dist-m3" if os.getenv("FLOWPILOT_DIST") == "dist-m3" else "dist"
+dist = os.getenv("FLOWPILOT_DIST", "dist")
+if dist not in {"dist-m3", "dist-m4", "dist"}:
+    raise ValueError("Unknown frontend build")
 app.mount("/", StaticFiles(directory=ROOT / "apps/web" / dist, html=True, check_dir=False))
