@@ -1,5 +1,8 @@
+from itertools import pairwise
+
 import pytest
-from engine import Graph, extract, validate, fetch
+
+from engine import Graph, extract, fetch, validate
 
 
 def sample():
@@ -18,7 +21,7 @@ def sample():
         ],
         "edges": [
             {"source": a, "target": b, "sourceHandle": "out", "targetHandle": "in"}
-            for a, b in zip(kinds, kinds[1:])
+            for a, b in pairwise(kinds)
         ],
     }
 
