@@ -1,0 +1,52 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    create_engine,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
+db = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
+metadata = MetaData()
+flows = Table(
+    "workflows",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("name", String, nullable=False),
+    Column("graph", JSONB, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("updated", DateTime(timezone=True), server_default=func.now(), nullable=False),
+)
+runs = Table(
+    "runs",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("flow", ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("revision", Integer, nullable=False),
+    Column("snapshot", JSONB, nullable=False),
+    Column("status", String, nullable=False),
+    Column("started", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("ms", Integer),
+)
+steps = Table(
+    "steps",
+    metadata,
+    Column("run", ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True),
+    Column("position", Integer, primary_key=True),
+    Column("node", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("ms", Integer),
+    Column("result", JSONB),
+    Column("error", String),
+)

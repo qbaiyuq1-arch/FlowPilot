@@ -1,0 +1,724 @@
+import { createRoot } from "react-dom/client";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  ReactFlow,
+  ReactFlowProvider,
+  Background,
+  Handle,
+  Position,
+  type NodeProps,
+  useReactFlow,
+  Panel,
+  SelectionMode,
+} from "@xyflow/react";
+import {
+  Plus,
+  Minus,
+  Maximize,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  CloudCheck,
+  LoaderCircle,
+  X,
+  Play,
+  History,
+  Workflow,
+  Trash2,
+  MousePointer2,
+  Hand,
+  Box,
+  FilePlus2,
+  Settings2,
+  ChevronRight,
+  Terminal,
+  Clock3,
+  Copy,
+  AlertCircle,
+  Orbit,
+  Info,
+  LayoutGrid,
+  CircleDashed,
+  Cable,
+} from "lucide-react";
+import {
+  useEditor as use,
+  kinds,
+  states,
+  format,
+  type Kind,
+  type Card,
+  type Status,
+} from "./model";
+import "@xyflow/react/dist/style.css";
+import "./styles.css";
+
+const set = use.setState;
+const palette = Object.keys(kinds) as Kind[];
+const color = (kind: Kind) =>
+  ({ "--accent": kinds[kind].color }) as CSSProperties;
+function Glyph({ kind }: { kind: Kind }) {
+  const Icon = kinds[kind].icon;
+  return (
+    <span className="glyph" style={color(kind)}>
+      <Icon />
+    </span>
+  );
+}
+function Light({ status }: { status?: Status }) {
+  if (!status) return <CircleDashed className="muted" />;
+  if (status === "success") return <Check className="success" />;
+  if (status === "running" || status === "queued")
+    return <LoaderCircle className="spin" />;
+  return <AlertCircle className="failed" />;
+}
+function Block({ id, data }: NodeProps<Card>) {
+  const focus = use((s) => s.selected === id);
+  const step = use((s) =>
+    !s.dirty && s.run?.revision === s.doc?.revision
+      ? s.run?.steps.find((t) => t.node === id)
+      : undefined,
+  );
+  const { kind, name, value } = data;
+  return (
+    <div
+      className={"block " + (focus ? "focus " : "") + (step?.status ?? "")}
+      style={color(kind)}
+    >
+      {kind !== "manual" && (
+        <Handle type="target" id="in" position={Position.Left} />
+      )}
+      <div className="nodeTop">
+        <Glyph kind={kind} />
+        <div className="grow">
+          <strong>{name || kinds[kind].name}</strong>
+          <small>{kinds[kind].en}</small>
+        </div>
+        {step && <Light status={step.status} />}
+      </div>
+      <div className="summary">
+        {kind === "http" && <b>GET</b>}
+        <span>{value || kinds[kind].label}</span>
+        {step?.ms != null && <em>{step.ms}ms</em>}
+      </div>
+      {kind !== "output" && (
+        <Handle type="source" id="out" position={Position.Right} />
+      )}
+    </div>
+  );
+}
+const nodeTypes = { block: Block };
+function Inspector() {
+  const { nodes, selected, config, changeNodes, run, origins, doc, dirty } =
+    use();
+  const n = nodes.find((n) => n.id === selected);
+  const [tab, selectTab] = useState("配置");
+  useEffect(() => selectTab("配置"), [selected]);
+  if (!n) return null;
+  const { kind, name, value } = n.data;
+  const step = run?.steps.find((x) => x.node === n.id);
+  const index = run?.steps.findIndex((x) => x.node === n.id) ?? -1;
+  return (
+    <aside>
+      <div className="row title">
+        <Settings2 />
+        节点详情
+        <div className="grow" />
+        <button aria-label="关闭节点面板" onClick={() => set({ selected: "" })}>
+          <X />
+        </button>
+      </div>
+      <div className="intro">
+        <Glyph kind={kind} />
+        <div className="grow">
+          <strong>{name || kinds[kind].name}</strong>
+          <small>{kinds[kind].en}</small>
+        </div>
+      </div>
+      <div className="tabs">
+        {["配置", "输入", "输出"].map((t) => (
+          <button
+            key={t}
+            className={tab === t ? "current" : ""}
+            onClick={() => selectTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <section key={n.id}>
+        {tab === "配置" ? (
+          <>
+            <label>
+              节点名称
+              <input
+                maxLength={80}
+                value={name}
+                onChange={(e) => config("name", e.target.value)}
+              />
+            </label>
+            {kind === "http" && (
+              <>
+                <label>
+                  请求方法
+                  <div className="method">
+                    <b>GET</b>
+                    <span>只读请求</span>
+                  </div>
+                </label>
+                <label>
+                  请求地址
+                  <input
+                    spellCheck={false}
+                    className="mono"
+                    placeholder="/demo/orders"
+                    value={value}
+                    onChange={(e) => config("value", e.target.value)}
+                  />
+                </label>
+                <div className="notice">
+                  <div className="row">
+                    <Info />
+                    访问范围
+                  </div>
+                  <p>
+                    内置示例 <code>/demo/orders</code> 可直接运行。
+                    {origins.length
+                      ? "已允许：" + origins.join("、")
+                      : "其他来源请在 .env 的 HTTP_ORIGINS 中授权。"}
+                  </p>
+                </div>
+                <h4>请求限制</h4>
+                <p className="row">
+                  超时上限<span>12 秒</span>
+                </p>
+                <p className="row">
+                  最大响应<span>256 KiB</span>
+                </p>
+              </>
+            )}
+            {kind === "extract" && (
+              <>
+                <label>
+                  提取路径
+                  <input
+                    spellCheck={false}
+                    className="mono"
+                    placeholder="data.items.0.name"
+                    value={value}
+                    onChange={(e) => config("value", e.target.value)}
+                  />
+                </label>
+                <p>
+                  用点号访问嵌套字段，数组从 0 开始。示例：
+                  <code>data.items.0.name</code>
+                </p>
+              </>
+            )}
+            {kind === "manual" && (
+              <p>
+                点击右上角的「运行工作流」开始执行。每次运行独立保存当前草稿快照。
+              </p>
+            )}
+            {kind === "output" && (
+              <p>
+                保留上游数据的原始 JSON 类型，可在「最终输出」中查看和复制。
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            {(dirty || run?.revision !== doc?.revision) && run && (
+              <p>来自历史版本 v{run.revision}，不代表当前草稿。</p>
+            )}
+            {step ? (
+              <pre>
+                {tab === "输入"
+                  ? format(index > 0 ? run?.steps[index - 1].result : {})
+                  : step.error || format(step.result)}
+              </pre>
+            ) : (
+              <p>运行后在此查看数据</p>
+            )}
+          </>
+        )}
+      </section>
+      <footer className="row">
+        <small title={n.id}>ID: {n.id}</small>
+        <button
+          className="danger"
+          title="删除节点"
+          onClick={() => {
+            changeNodes([{ id: n.id, type: "remove" }]);
+            set({ selected: "" });
+          }}
+        >
+          <Trash2 />
+        </button>
+      </footer>
+    </aside>
+  );
+}
+function ConsolePane() {
+  const { run, nodes, tab, active, dirty, doc } = use();
+  const [open, toggle] = useState(true);
+  const [copied, copiedSet] = useState(false);
+  useEffect(() => {
+    if (active) toggle(true);
+  }, [active]);
+  const value =
+    run?.status === "success" ? format(run.steps.at(-1)?.result) : undefined;
+  const output =
+    run?.steps.find((s) => s.error)?.error || value || "运行成功后在此查看输出";
+  const points =
+    run?.snapshot.nodes ?? nodes.map((n) => ({ id: n.id, ...n.data }));
+  const order = run
+    ? [
+        ...run.steps.map((s) => points.find((p) => p.id === s.node)!),
+        ...points.filter((p) => !run.steps.some((s) => s.node === p.id)),
+      ]
+    : points;
+  return (
+    <div className={"console " + (open ? "" : "collapsed")}>
+      <div className="row tabs">
+        <button
+          className={tab === "log" ? "current" : ""}
+          onClick={() => {
+            toggle(true);
+            set({ tab: "log" });
+          }}
+        >
+          <Terminal />
+          运行日志
+        </button>
+        <button
+          className={tab === "result" ? "current" : ""}
+          onClick={() => {
+            toggle(true);
+            set({ tab: "result" });
+          }}
+        >
+          <Box />
+          最终输出
+        </button>
+        <div className="grow" />
+        {run ? (
+          <div className="row meta">
+            <span className={run.status}>{states[run.status]}</span>
+            <span>
+              {dirty || doc?.revision !== run.revision ? "历史 " : ""}v
+              {run.revision}
+            </span>
+            <Clock3 />
+            {run.ms ?? "–"} ms
+          </div>
+        ) : (
+          <span className="meta">等待运行</span>
+        )}
+        <button title="展开或收起" onClick={() => toggle(!open)}>
+          {open ? <ChevronDown /> : <ChevronUp />}
+        </button>
+      </div>
+      {open && (
+        <div className="log">
+          {tab === "log" ? (
+            order.map((p, i) => {
+              const step = run?.steps.find((x) => x.node === p.id);
+              return (
+                <button
+                  className="row logLine"
+                  key={p.id}
+                  onClick={() => {
+                    if (nodes.some((n) => n.id === p.id))
+                      set({ selected: p.id });
+                  }}
+                >
+                  <small>{String(i + 1).padStart(2, "0")}</small>
+                  <Glyph kind={p.kind} />
+                  <span>{p.name}</span>
+                  <span className={"row " + step?.status}>
+                    <Light status={step?.status} />
+                    {step
+                      ? states[step.status]
+                      : run && !active
+                        ? "未执行"
+                        : "等待执行"}
+                  </span>
+                  <code>{step?.error ?? ""}</code>
+                  <em>{step?.ms != null ? step.ms + " ms" : "—"}</em>
+                </button>
+              );
+            })
+          ) : (
+            <div className="result">
+              <pre data-testid="result">{output}</pre>
+              {value && (
+                <button
+                  title="复制输出"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(value);
+                    copiedSet(true);
+                    setTimeout(() => copiedSet(false), 1500);
+                  }}
+                >
+                  {copied ? <Check /> : <Copy />}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+function Editor() {
+  const {
+    nodes,
+    edges,
+    changeEdges,
+    changeNodes,
+    connect,
+    add,
+    zoom,
+    run,
+    dirty,
+    doc,
+  } = use();
+  const [hand, pan] = useState(false);
+  const [library, toggle] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const rf = useReactFlow();
+  const fit = () =>
+    rf.fitView({ padding: 0.095, maxZoom: 1.15, duration: 240 });
+  useEffect(() => {
+    const ro = new ResizeObserver(() => {
+      if (nodes.length) void fit();
+    });
+    ro.observe(wrap.current!);
+    return () => ro.disconnect();
+  }, [doc?.id, nodes.length]);
+  function insert(k: Kind, x?: number, y?: number) {
+    const box = wrap.current!.getBoundingClientRect();
+    let pos = rf.screenToFlowPosition({
+      x: x ?? box.left + box.width / 2,
+      y: y ?? box.top + box.height / 2,
+    });
+    const prev =
+      nodes.find((n) => n.id === use.getState().selected) ?? nodes.at(-1);
+    pos =
+      x === undefined && prev
+        ? { x: prev.position.x + 274, y: prev.position.y }
+        : { x: pos.x - 105, y: pos.y - 52 };
+    while (
+      nodes.some(
+        (n) =>
+          Math.abs(n.position.x - pos.x) < 215 &&
+          Math.abs(n.position.y - pos.y) < 116,
+      )
+    )
+      pos.y += 140;
+    add(k, pos.x, pos.y);
+    toggle(false);
+    requestAnimationFrame(() => void fit());
+  }
+  return (
+    <div
+      className="canvas"
+      ref={wrap}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const k = e.dataTransfer.getData("flowpilot") as Kind;
+        if (palette.includes(k)) insert(k, e.clientX, e.clientY);
+      }}
+    >
+      <ReactFlow<Card>
+        key={doc?.id}
+        nodes={nodes}
+        nodeTypes={nodeTypes}
+        edges={edges.map((e) => ({
+          ...e,
+          animated:
+            !!run &&
+            !dirty &&
+            doc?.revision === run.revision &&
+            run.steps.some(
+              (s) => s.node === e.target && s.status === "running",
+            ),
+        }))}
+        onNodesChange={changeNodes}
+        onEdgesChange={changeEdges}
+        onConnect={connect}
+        onNodeClick={(_, n) => {
+          set({ selected: n.id });
+          toggle(false);
+        }}
+        onPaneClick={() => {
+          toggle(false);
+          set({ selected: "" });
+        }}
+        onMove={(_, v) => set({ zoom: Math.round(v.zoom * 100) })}
+        panOnDrag={hand ? true : [1, 2]}
+        selectionOnDrag={!hand}
+        selectionMode={SelectionMode.Partial}
+        nodesDraggable={!hand}
+        fitView
+        fitViewOptions={{ padding: 0.095, maxZoom: 1.15 }}
+        minZoom={0.18}
+        maxZoom={2}
+        deleteKeyCode={["Delete", "Backspace"]}
+        colorMode="dark"
+      >
+        <Background color="#383940" gap={20} size={1.15} />
+        <Panel position="top-left" className="tools">
+          <button
+            className="new"
+            onClick={() => toggle(!library)}
+            title="添加节点"
+          >
+            <Plus />
+            添加节点
+          </button>
+          <i />
+          <button
+            className={!hand ? "chosen" : ""}
+            onClick={() => pan(false)}
+            title="选择"
+          >
+            <MousePointer2 />
+          </button>
+          <button
+            title="平移"
+            className={hand ? "chosen" : ""}
+            onClick={() => pan(true)}
+          >
+            <Hand />
+          </button>
+        </Panel>
+        <Panel position="top-right" className="counts">
+          <LayoutGrid />
+          {nodes.length} 个节点
+          <i />
+          <Cable />
+          {edges.length} 条连线
+        </Panel>
+        <Panel position="bottom-left" className="tools">
+          <button title="缩小" onClick={() => rf.zoomOut()}>
+            <Minus />
+          </button>
+          <button title="重置缩放" onClick={() => rf.zoomTo(1)}>
+            {zoom}%
+          </button>
+          <button title="放大" onClick={() => rf.zoomIn()}>
+            <Plus />
+          </button>
+          <i />
+          <button title="适应画布" onClick={fit}>
+            <Maximize />
+          </button>
+        </Panel>
+      </ReactFlow>
+      {library && (
+        <div className="popup library">
+          <h4>节点库 · 点击或拖入画布</h4>
+          {palette.map((k) => (
+            <button
+              draggable
+              onDragStart={(e) => e.dataTransfer.setData("flowpilot", k)}
+              key={k}
+              onClick={() => insert(k)}
+            >
+              <Glyph kind={k} />
+              {kinds[k].name}
+              <div className="grow" />
+              <Plus />
+            </button>
+          ))}
+        </div>
+      )}
+      {!nodes.length && !library && (
+        <div className="empty">
+          <Orbit />
+          <h2>从一个触发器开始</h2>
+          <button onClick={() => insert("manual")}>
+            <Plus />
+            添加手动触发
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+function App() {
+  const s = use();
+  const [menu, show] = useState("");
+  const [switching, switchView] = useState(false);
+  useEffect(() => {
+    void s.init();
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") show("");
+      if (e.ctrlKey && e.key === "s") {
+        e.preventDefault();
+        void act(s.save);
+      }
+    };
+    const warn = (e: BeforeUnloadEvent) => {
+      if (use.getState().dirty) e.preventDefault();
+    };
+    window.addEventListener("keydown", escape);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("keydown", escape);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, []);
+  async function act(fn: () => Promise<void>) {
+    show("");
+    if (fn !== s.save) switchView(true);
+    try {
+      await fn();
+    } catch (e) {
+      set({ error: (e as Error).message });
+    } finally {
+      switchView(false);
+    }
+  }
+  if (switching) return <main className="loading">正在载入工作流…</main>;
+  if (!s.doc)
+    return <main className="loading">{s.error || "正在连接工作区…"}</main>;
+  return (
+    <>
+      <header>
+        <div className="brand">
+          <img src="/mark.svg" />
+          FlowPilot
+        </div>
+        <i />
+        <button
+          aria-label="工作流列表"
+          disabled={s.active === "starting"}
+          className="workspace"
+          onClick={() => show("flows")}
+        >
+          <Workflow />
+          <span>工作空间</span>
+          <ChevronDown />
+        </button>
+        <span className="slash">/</span>
+        <input
+          className="name"
+          aria-label="工作流名称"
+          maxLength={80}
+          value={s.doc.name}
+          onChange={(e) => s.rename(e.target.value)}
+        />
+        <div className="grow" />
+        <button
+          className="saved"
+          title="保存 Ctrl+S"
+          onClick={() => act(s.save)}
+        >
+          {s.saving ? <LoaderCircle className="spin" /> : <CloudCheck />}
+          <span>{s.saving ? "保存中" : s.dirty ? "未保存" : "已保存"}</span>
+        </button>
+        <i />
+        <button
+          className="history"
+          aria-label="运行历史"
+          onClick={() => show("history")}
+        >
+          <History />
+          <span>运行历史</span>
+        </button>
+        <button
+          className="primary"
+          disabled={!!s.active}
+          onClick={() => s.execute()}
+        >
+          {s.active ? (
+            <LoaderCircle className="spin" />
+          ) : (
+            <Play fill="currentColor" />
+          )}
+          {s.active ? "运行中" : "运行工作流"}
+        </button>
+      </header>
+      <main>
+        <div className="work">
+          <ReactFlowProvider>
+            <Editor />
+          </ReactFlowProvider>
+          <ConsolePane />
+        </div>
+        <Inspector />
+      </main>
+      {menu && (
+        <>
+          <div className="shade" onClick={() => show("")} />
+          <div className={"popup " + menu}>
+            {menu === "flows" ? (
+              <>
+                <h4>我的工作流</h4>
+                {s.flows.map((f) => (
+                  <button key={f.id} onClick={() => act(() => s.load(f.id))}>
+                    <Workflow />
+                    {f.name}
+                    <div className="grow" />
+                    {f.id === s.doc?.id && <Check />}
+                  </button>
+                ))}
+                <hr />
+                <button onClick={() => act(() => s.create(false))}>
+                  <Plus />
+                  空白工作流
+                </button>
+                <button onClick={() => act(() => s.create(true))}>
+                  <FilePlus2 />
+                  从示例新建
+                </button>
+                <button className="danger" onClick={() => act(s.remove)}>
+                  <Trash2 />
+                  删除当前工作流
+                </button>
+              </>
+            ) : (
+              <>
+                <h4>运行历史 · 最近 30 次</h4>
+                {!s.history.length && <p>暂无运行记录</p>}
+                {s.history.map((r) => (
+                  <button
+                    key={r.id}
+                    disabled={!!s.active}
+                    onClick={() =>
+                      act(async () => {
+                        set({ tab: "log" });
+                        await s.inspect(r.id);
+                      })
+                    }
+                  >
+                    <Light status={r.status} />
+                    {new Date(r.started).toLocaleString("zh-CN", {
+                      hour12: false,
+                    })}{" "}
+                    <small>v{r.revision}</small>
+                    <ChevronRight />
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+        </>
+      )}
+      {s.error && (
+        <div role="alert" className="toast">
+          <AlertCircle />
+          {s.error}
+          <button title="关闭提示" onClick={() => set({ error: "" })}>
+            <X />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

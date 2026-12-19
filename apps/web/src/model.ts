@@ -1,0 +1,459 @@
+import { create } from "zustand";
+import {
+  MousePointerClick,
+  Globe2,
+  Braces,
+  SquareTerminal,
+} from "lucide-react";
+import {
+  type Connection,
+  type Node,
+  type Edge,
+  applyNodeChanges,
+  applyEdgeChanges,
+  type NodeChange,
+  type EdgeChange,
+} from "@xyflow/react";
+
+export const kinds = {
+  manual: {
+    name: "手动触发",
+    icon: MousePointerClick,
+    en: "Manual Trigger",
+    label: "点击运行时触发",
+    color: "#be96ff",
+    value: "",
+  },
+  http: {
+    name: "HTTP 请求",
+    icon: Globe2,
+    en: "HTTP Request",
+    label: "GET",
+    color: "#6fafff",
+    value: "/demo/orders",
+  },
+  extract: {
+    name: "JSON 提取",
+    icon: Braces,
+    en: "Extract JSON",
+    label: "提取字段",
+    color: "#f8b561",
+    value: "data.total",
+  },
+  output: {
+    name: "结果输出",
+    icon: SquareTerminal,
+    en: "Output",
+    label: "显示运行结果",
+    color: "#4bd4a6",
+    value: "",
+  },
+};
+export type Kind = keyof typeof kinds;
+export type Point = {
+  id: string;
+  kind: Kind;
+  name: string;
+  value: string;
+  x: number;
+  y: number;
+};
+type Link = {
+  source: string;
+  target: string;
+  sourceHandle: "out";
+  targetHandle: "in";
+};
+type Graph = { nodes: Point[]; edges: Link[] };
+type Info = { id: string; revision: number; name: string };
+type Doc = Info & { graph: Graph };
+export type Status =
+  "queued" | "running" | "success" | "failed" | "interrupted";
+export type Summary = {
+  id: string;
+  status: Status;
+  revision: number;
+  ms: number | null;
+  started: string;
+};
+export type Run = Summary & {
+  snapshot: Graph;
+  steps: {
+    node: string;
+    status: Status;
+    ms: number | null;
+    error?: string;
+    result: unknown;
+  }[];
+};
+export type Card = Node<{ name: string; kind: Kind; value: string }, "block">;
+export const busy = (r?: Summary) =>
+  r?.status === "queued" || r?.status === "running";
+export const states = {
+  running: "运行中",
+  queued: "排队中",
+  success: "成功",
+  failed: "失败",
+  interrupted: "已中断",
+};
+export const format = (value: unknown) =>
+  JSON.stringify(value, null, 2) ?? "暂无数据";
+export const starter = (): Graph => {
+  const nodes = (Object.keys(kinds) as Kind[]).map((kind, i) => ({
+    id: kind,
+    kind,
+    name: kinds[kind].name,
+    value: kinds[kind].value,
+    x: i * 274,
+    y: i > 1 ? 158 : 0,
+  }));
+  return {
+    nodes,
+    edges: nodes.slice(1).map((n, i) => ({
+      source: nodes[i].id,
+      target: n.id,
+      sourceHandle: "out",
+      targetHandle: "in",
+    })),
+  };
+};
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const r = await fetch("/api" + path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (r.status === 204) return undefined as T;
+  const data = await r.json();
+  if (!r.ok)
+    throw Error(
+      typeof data.detail === "string"
+        ? data.detail
+        : "参数无效，请检查节点配置",
+    );
+  return data;
+}
+function hydrate(g: Graph) {
+  const nodes: Card[] = g.nodes.map(({ x, y, id, ...data }) => ({
+    id,
+    type: "block",
+    position: { x, y },
+    data,
+  }));
+  const edges: Edge[] = g.edges.map((e) => ({
+    ...e,
+    id: e.source + "-" + e.target,
+  }));
+  return { nodes, edges };
+}
+function graph(s: Editor): Graph {
+  return {
+    nodes: s.nodes.map(({ id, data, position }) => ({
+      id,
+      ...data,
+      ...position,
+    })),
+    edges: s.edges.map(({ source, target }) => ({
+      source,
+      target,
+      sourceHandle: "out",
+      targetHandle: "in",
+    })),
+  };
+}
+type Editor = {
+  flows: Info[];
+  origins: string[];
+  doc?: Doc;
+  nodes: Card[];
+  edges: Edge[];
+  selected: string;
+  dirty: boolean;
+  saving: boolean;
+  error: string;
+  run?: Run;
+  history: Summary[];
+  active: string;
+  tab: "log" | "result";
+  zoom: number;
+  init: () => Promise<void>;
+  load: (id: string) => Promise<void>;
+  create: (sample: boolean) => Promise<void>;
+  remove: () => Promise<void>;
+  rename: (name: string) => void;
+  config: (key: "name" | "value", value: string) => void;
+  changeNodes: (changes: NodeChange<Card>[]) => void;
+  changeEdges: (changes: EdgeChange[]) => void;
+  connect: (link: Connection) => void;
+  add: (kind: Kind, x: number, y: number) => void;
+  save: () => Promise<void>;
+  execute: () => Promise<void>;
+  inspect: (id: string) => Promise<void>;
+};
+let change = 0;
+let pending: Promise<void> | undefined;
+let live: WebSocket | undefined;
+let timer: number;
+let request = 0;
+export const useEditor = create<Editor>((set, get) => {
+  function fail(error: unknown) {
+    set({ error: error instanceof Error ? error.message : "请求失败" });
+  }
+  function edit(patch: Partial<Editor>) {
+    change++;
+    set({ ...patch, dirty: true, error: "" });
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => get().save().catch(fail), 650);
+  }
+  async function save() {
+    while (pending) await pending;
+    const s = get();
+    if (!s.doc || !s.dirty) return;
+    const rev = change;
+    set({ saving: true });
+    pending = api<Doc>("/workflows/" + s.doc.id, "PUT", {
+      ...s.doc,
+      name: s.doc.name.trim() || "未命名工作流",
+      graph: graph(s),
+    })
+      .then((doc) => {
+        const newer = rev !== change;
+        set({
+          doc: newer ? { ...doc, name: get().doc!.name } : doc,
+          dirty: newer,
+          flows: get().flows.map((f) => (f.id === doc.id ? doc : f)),
+        });
+      })
+      .finally(() => {
+        pending = undefined;
+        set({ saving: false });
+      });
+    await pending;
+  }
+  async function inspect(id: string) {
+    const seq = ++request;
+    live?.close();
+    let updating = false,
+      queued = false;
+    async function refresh() {
+      if (seq !== request) return;
+      if (updating) {
+        queued = true;
+        return;
+      }
+      updating = true;
+      try {
+        const run = await api<Run>("/runs/" + id);
+        if (seq !== request) return;
+        const done = !busy(run);
+        const wasLive = get().active === id;
+        const { started, revision, status, ms } = run;
+        set({
+          run,
+          history: [
+            { id, started, revision, status, ms },
+            ...get().history.filter((x) => x.id !== id),
+          ]
+            .sort((a, b) => b.started.localeCompare(a.started))
+            .slice(0, 30),
+          ...(done && wasLive
+            ? { active: "", tab: run.status === "success" ? "result" : "log" }
+            : {}),
+        });
+        if (!done && !wasLive) set({ active: id });
+        if (done) {
+          live?.close();
+          return;
+        }
+        if (!live || live.readyState >= 2) {
+          const socket = new WebSocket(
+            "ws://" + location.host + "/api/events/" + id,
+          );
+          live = socket;
+          socket.onmessage = refresh;
+          socket.onclose = () => {
+            if (seq === request && get().active === id)
+              window.setTimeout(refresh, 450);
+          };
+        }
+      } catch (e) {
+        if (seq === request) {
+          fail(e);
+          set({ active: "" });
+        }
+      } finally {
+        updating = false;
+        if (queued) {
+          queued = false;
+          void refresh();
+        }
+      }
+    }
+    await refresh();
+  }
+  async function load(id: string) {
+    await save();
+    const doc = await api<Doc>("/workflows/" + id);
+    const history = await api<Summary[]>("/workflows/" + id + "/runs");
+    request++;
+    live?.close();
+    localStorage.setItem("flowpilot", id);
+    set({
+      doc,
+      ...hydrate(doc.graph),
+      history,
+      run: undefined,
+      active: "",
+      tab: "log",
+      selected:
+        window.innerWidth <= 820
+          ? ""
+          : doc.graph.nodes.find((n) => n.kind === "http")?.id || "",
+      dirty: false,
+      error: "",
+    });
+    if (history.length) await inspect(history[0].id);
+  }
+  async function create(sample: boolean) {
+    await save();
+    const doc = await api<Doc>("/workflows", "POST", {
+      name: sample ? "订单数据提取" : "未命名工作流",
+      graph: sample ? starter() : { nodes: [], edges: [] },
+    });
+    set({ flows: [doc, ...get().flows] });
+    await load(doc.id);
+  }
+  return {
+    flows: [],
+    origins: [],
+    nodes: [],
+    edges: [],
+    selected: "",
+    dirty: false,
+    saving: false,
+    error: "",
+    history: [],
+    active: "",
+    tab: "log",
+    zoom: 100,
+    async init() {
+      try {
+        const settings = await api<{ origins: string[] }>("/session");
+        const flows = await api<Info[]>("/workflows");
+        set({ flows, ...settings });
+        if (!flows.length) await create(true);
+        else
+          await load(
+            (
+              flows.find((f) => f.id === localStorage.getItem("flowpilot")) ||
+              flows[0]
+            ).id,
+          );
+      } catch (e) {
+        fail(e);
+      }
+    },
+    save,
+    load,
+    create,
+    inspect,
+    async remove() {
+      await save();
+      const id = get().doc!.id;
+      if (!confirm("删除当前工作流及其所有运行记录？此操作不可撤销。")) return;
+      await api("/workflows/" + id, "DELETE");
+      const flows = get().flows.filter((f) => f.id !== id);
+      set({ flows, doc: undefined });
+      if (flows.length) await load(flows[0].id);
+      else await create(true);
+    },
+    rename: (name) => edit({ doc: { ...get().doc!, name } }),
+    config: (key, value) =>
+      edit({
+        nodes: get().nodes.map((n) =>
+          n.id === get().selected
+            ? { ...n, data: { ...n.data, [key]: value } }
+            : n,
+        ),
+      }),
+    changeNodes(changes) {
+      const nodes = applyNodeChanges(changes, get().nodes);
+      if (changes.some((c) => c.type === "position" || c.type === "remove")) {
+        const ids = new Set(nodes.map((n) => n.id));
+        edit({
+          nodes,
+          edges: get().edges.filter(
+            (e) => ids.has(e.source) && ids.has(e.target),
+          ),
+        });
+      } else set({ nodes });
+    },
+    changeEdges(changes) {
+      const edges = applyEdgeChanges(changes, get().edges);
+      if (changes.some((c) => c.type === "remove")) edit({ edges });
+      else set({ edges });
+    },
+    connect({ source, target }) {
+      const edges = get().edges;
+      if (edges.some((e) => e.source === source || e.target === target))
+        return set({ error: "端口已连接，请先删除旧连线" });
+      let next: string | undefined = target;
+      while (next) {
+        if (next === source) return set({ error: "不能创建环路" });
+        next = edges.find((e) => e.source === next)?.target;
+      }
+      edit({
+        edges: [
+          ...edges,
+          {
+            id: source + "-" + target,
+            source,
+            target,
+            sourceHandle: "out",
+            targetHandle: "in",
+          },
+        ],
+      });
+    },
+    add(kind, x, y) {
+      if (get().nodes.length >= 24)
+        return set({ error: "每个工作流最多 24 个节点" });
+      const id = kind + "_" + crypto.randomUUID().slice(0, 8);
+      const { name, value } = kinds[kind];
+      edit({
+        nodes: [
+          ...get().nodes,
+          {
+            id,
+            type: "block",
+            data: { name, value, kind },
+            position: { x, y },
+          },
+        ],
+        selected: id,
+      });
+    },
+    async execute() {
+      if (get().active) return;
+      set({ error: "", active: "starting", tab: "log", run: undefined });
+      try {
+        await save();
+        const doc = get().doc!;
+        const { id } = await api<{ id: string }>(
+          "/workflows/" + doc.id + "/runs",
+          "POST",
+          { revision: doc.revision },
+        );
+        set({ active: id });
+        await inspect(id);
+      } catch (e) {
+        set({ active: "" });
+        fail(e);
+      }
+    },
+  };
+});
