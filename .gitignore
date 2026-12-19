@@ -14,6 +14,7 @@ __pycache__/
 node_modules/
 dist/
 dist-m2/
+dist-m3/
 test-results/
 playwright-report/
 .vscode/

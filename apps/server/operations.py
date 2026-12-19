@@ -75,6 +75,14 @@ async def perform(n: Node, context, request):
     branch = None
     if n.kind == "http":
         value = await request(n.value)
+    elif n.kind == "ai":
+        from models_api import complete
+
+        prompt = render(n.value, context)
+        bounded(prompt)
+        value = await complete(
+            n.provider, n.model, prompt if isinstance(prompt, str) else bounded(prompt)
+        )
     elif n.kind == "extract":
         value = extract(value, n.value)
     elif n.kind == "set":

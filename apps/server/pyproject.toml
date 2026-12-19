@@ -11,6 +11,9 @@ dependencies = [
   "alembic>=1.14,<2",
   "httpx>=0.28,<1",
   "python-dotenv>=1,<2",
+  "cryptography>=44",
+  "croniter>=6,<7",
+  "tzdata>=2025.1",
 ]
 
 [dependency-groups]

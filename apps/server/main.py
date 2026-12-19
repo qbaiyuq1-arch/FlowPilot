@@ -5,25 +5,32 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, JsonValue
 from sqlalchemy import func, select
 
+import automation
+import models_api
 from db import ROOT, db, flows, runs, steps
-from engine import Graph, Name, Node, validate
+from engine import Graph, Name, Node
 from operations import attempt, bounded
-from runner import ACTIVE, ALLOWED, ORIGIN, Job, interrupt, jobs, listeners, request
+from runner import ACTIVE, ALLOWED, ORIGIN, interrupt, jobs, listeners, request
 
 SESSION = secrets.token_urlsafe(32)
 HOST = ORIGIN.split("//")[1]
-admission = asyncio.Lock()
 
 
 @asynccontextmanager
 async def lifespan(app):
     await asyncio.to_thread(interrupt)
+    await asyncio.to_thread(automation.skip_downtime)
+    stop = asyncio.Event()
+    scheduler = asyncio.create_task(automation.scheduler(stop))
     yield
+    stop.set()
+    await scheduler
     pending = list(jobs.values())
     for job in pending:
         job.stop("interrupted")
@@ -32,6 +39,13 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(automation.router)
+app.include_router(models_api.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request: Request, exc: RequestValidationError):
+    return JSONResponse({"detail": "请求参数无效，请检查字段和类型"}, 422)
 
 
 def local(req):
@@ -85,6 +99,7 @@ class Draft(BaseModel):
 
 class Version(BaseModel):
     revision: int
+    payload: dict[str, JsonValue] = {}
 
 
 class Debug(BaseModel):
@@ -189,38 +204,13 @@ def remove(fid: str):
         conn.execute(flows.delete().where(flows.c.id == fid))
 
 
-def prepare(fid, rev):
-    with db.begin() as conn:
-        flow = lookup(conn, select(flows).where(flows.c.id == fid).with_for_update())
-        if rev != flow["revision"]:
-            raise HTTPException(409, "版本已变化，请刷新后重试")
-        try:
-            graph = Graph(**flow["graph"])
-            order = validate(graph)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        rid = uuid4().hex
-        conn.execute(
-            runs.insert().values(
-                id=rid, flow=fid, revision=rev, snapshot=flow["graph"], status="queued"
-            )
-        )
-        conn.execute(
-            steps.insert(),
-            [dict(run=rid, position=i, node=n.id, status="queued") for i, n in enumerate(order)],
-        )
-        return rid, graph, order
-
-
 @app.post("/api/workflows/{fid}/runs", status_code=202)
 async def start(fid: str, version: Version):
-    # Reserve capacity and enqueue atomically across concurrent HTTP requests.
-    async with admission:
-        if len(jobs) >= 16:
-            raise HTTPException(429, "等待队列已满")
-        rid, graph, order = await asyncio.to_thread(prepare, fid, version.revision)
-        jobs[rid] = Job(rid, graph, order)
-    return {"id": rid}
+    try:
+        bounded(version.payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await automation.submit(fid, version.revision, "manual", version.payload)
 
 
 @app.post("/api/runs/{rid}/cancel")
@@ -240,7 +230,14 @@ def history(fid: str):
     with db.connect() as conn:
         return (
             conn.execute(
-                select(runs.c.id, runs.c.started, runs.c.revision, runs.c.status, runs.c.ms)
+                select(
+                    runs.c.id,
+                    runs.c.started,
+                    runs.c.revision,
+                    runs.c.status,
+                    runs.c.ms,
+                    runs.c.source,
+                )
                 .where(runs.c.flow == fid)
                 .order_by(runs.c.started.desc())
                 .limit(30)
@@ -294,5 +291,5 @@ async def events(ws: WebSocket, rid: str):
             del listeners[rid]
 
 
-dist = "dist-m2" if os.getenv("FLOWPILOT_DIST") == "dist-m2" else "dist"
+dist = "dist-m3" if os.getenv("FLOWPILOT_DIST") == "dist-m3" else "dist"
 app.mount("/", StaticFiles(directory=ROOT / "apps/web" / dist, html=True, check_dir=False))

@@ -5,7 +5,7 @@ from engine import Graph, Node
 from operations import attempt, bounded
 
 
-async def dispatch(graph: Graph, order: list[Node], report, request=None):
+async def dispatch(graph: Graph, order: list[Node], report, request=None, payload=None):
     incoming = {n.id: [] for n in order}
     for edge in sorted(graph.edges, key=lambda e: e.targetHandle):
         incoming[edge.target].append(edge)
@@ -32,7 +32,15 @@ async def dispatch(graph: Graph, order: list[Node], report, request=None):
             await report(index, n, status=state, ms=0)
             return state
 
-        value = selected if n.kind == "merge" else selected[0] if selected else {}
+        value = (
+            selected
+            if n.kind == "merge"
+            else selected[0]
+            if selected
+            else payload
+            if payload is not None
+            else {}
+        )
         async with slots:
             start = perf_counter()
             try:
