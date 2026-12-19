@@ -1,0 +1,56 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: flowpilot
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: flowpilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowpilot"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://flowpilot:ci-only@127.0.0.1:5432/flowpilot
+      TEST_ORIGIN: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Typecheck and build
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec prettier --check src tests *.ts *.json index.html
+          pnpm build
+          pnpm exec playwright install --with-deps chromium
+      - name: Check migrations, run API and browser tests
+        working-directory: apps/server
+        run: |
+          uv sync --locked
+          uv run ruff check
+          uv run ruff format --check
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$TEST_ORIGIN/api/session"
+          uv run pytest -q
+          pnpm --dir ../web test:e2e
