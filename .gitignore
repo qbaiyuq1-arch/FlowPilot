@@ -13,6 +13,7 @@ __pycache__/
 .coverage
 node_modules/
 dist/
+dist-m2/
 test-results/
 playwright-report/
 .vscode/

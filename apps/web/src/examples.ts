@@ -1,0 +1,115 @@
+import { kinds, type Config, type Graph, type Kind } from "./model";
+
+function point(
+  id: string,
+  kind: Kind,
+  column: number,
+  row = 0,
+  options: Partial<Config> = {},
+) {
+  return {
+    id,
+    kind,
+    x: column * 274,
+    y: row * 190,
+    name: kinds[kind].name,
+    value: kinds[kind].value,
+    ...options,
+  };
+}
+function link(
+  source: string,
+  target: string,
+  sourceHandle: Graph["edges"][number]["sourceHandle"] = "out",
+  targetHandle: Graph["edges"][number]["targetHandle"] = "in",
+) {
+  return { source, target, sourceHandle, targetHandle };
+}
+export const examples: { name: string; graph: Graph }[] = [
+  {
+    name: "订单条件分流",
+    graph: {
+      nodes: [
+        point("start", "manual", 0),
+        point("amount", "set", 1, 0, {
+          key: "total",
+          value: "128",
+          name: "订单金额",
+        }),
+        point("check", "if", 2, 0, {
+          path: "vars.total",
+          op: "ge",
+          value: "100",
+        }),
+        point("high", "template", 3, -0.65, {
+          name: "大额订单",
+          value: "大额订单：{{ vars.total }}",
+        }),
+        point("low", "template", 3, 0.65, {
+          name: "常规订单",
+          value: "常规订单：{{ vars.total }}",
+        }),
+        point("join", "merge", 4),
+        point("end", "output", 5),
+      ],
+      edges: [
+        link("start", "amount"),
+        link("amount", "check"),
+        link("check", "high", "true"),
+        link("check", "low", "false"),
+        link("high", "join", "out", "a"),
+        link("low", "join", "out", "b"),
+        link("join", "end"),
+      ],
+    },
+  },
+  {
+    name: "并行汇总",
+    graph: {
+      nodes: [
+        point("start", "manual", 0),
+        point("wait", "delay", 1, -0.65, { value: "1800" }),
+        point("slow", "template", 2, -0.65, {
+          name: "分支 A",
+          value: "慢分支",
+        }),
+        point("fast", "template", 1.5, 0.65, {
+          name: "分支 B",
+          value: "快分支",
+        }),
+        point("join", "merge", 3),
+        point("end", "output", 4),
+      ],
+      edges: [
+        link("start", "wait"),
+        link("wait", "slow"),
+        link("start", "fast"),
+        link("fast", "join", "out", "b"),
+        link("slow", "join", "out", "a"),
+        link("join", "end"),
+      ],
+    },
+  },
+  {
+    name: "订单商品筛选",
+    graph: {
+      nodes: [
+        point("start", "manual", 0),
+        point("http", "http", 1),
+        point("items", "extract", 2, 0, { value: "data.items" }),
+        point("choose", "filter", 3, 1, {
+          path: "count",
+          op: "ge",
+          value: "60",
+        }),
+        point("end", "output", 4, 1),
+      ],
+      edges: [
+        link("start", "http"),
+        link("http", "items"),
+        link("items", "choose"),
+        link("choose", "end"),
+      ],
+    },
+  },
+];

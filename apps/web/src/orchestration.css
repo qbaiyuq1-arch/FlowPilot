@@ -1,0 +1,108 @@
+.react-flow .react-flow__handle span {
+  pointer-events: none;
+  position: absolute;
+  right: 18px;
+  top: -4px;
+  color: #b7b7c7;
+  font: 600 12px/16px monospace;
+  text-shadow: 0 1px 2px #111;
+}
+.react-flow .react-flow__handle.route span {
+  left: 17px;
+  right: auto;
+  width: 15px;
+  color: var(--route);
+}
+.react-flow .react-flow__handle.route {
+  box-shadow: 0 0 0 1px var(--route);
+  background: var(--route);
+}
+.route.true {
+  --route: #50d6ac;
+}
+.route.false {
+  --route: #f0a17c;
+}
+.block.skipped,
+.block.blocked {
+  opacity: 0.63;
+}
+.react-flow__edge.inactive .react-flow__edge-path {
+  stroke-dasharray: 4 6;
+  opacity: 0.48;
+}
+.react-flow__edge.traversed:not(.selected) .react-flow__edge-path {
+  stroke: #53c5a8;
+}
+.cancel {
+  color: #ffa49e;
+  background: #4a272d;
+  border: 1px solid #834148;
+  height: 37px;
+  padding: 0 16px;
+}
+.cancel svg {
+  width: 13px;
+}
+.cancel:hover {
+  background: #66333b;
+}
+.logLine code.extra {
+  color: #91b4bd;
+}
+.logLine .skipped,
+.logLine .blocked {
+  color: #b1aaba;
+}
+aside textarea,
+aside select {
+  width: 100%;
+  background: #111217;
+  color: #ededf4;
+  padding: 10px 11px;
+  border: 1px solid #333541;
+  border-radius: 7px;
+  margin-top: 10px;
+  font:
+    13px/1.5 "Cascadia Code",
+    Consolas,
+    monospace;
+}
+aside textarea {
+  resize: vertical;
+  min-height: 104px;
+  overflow-wrap: anywhere;
+}
+aside summary {
+  color: #bac0cc;
+  cursor: pointer;
+  font-size: 13px;
+}
+aside label + p {
+  margin-top: -12px;
+}
+.debug {
+  width: 100%;
+  margin-top: 20px;
+}
+.refs {
+  color: var(--purple);
+}
+.popup.library {
+  max-height: calc(100% - 84px);
+}
+.popup.flows {
+  max-height: calc(100dvh - 82px);
+}
+.popup.flows h4 {
+  font-weight: 500;
+}
+.popup.flows h4:not(:first-child) {
+  margin-top: 16px;
+}
+@media (max-width: 820px) {
+  .cancel {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}

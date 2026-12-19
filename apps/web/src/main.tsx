@@ -40,18 +40,26 @@ import {
   LayoutGrid,
   CircleDashed,
   Cable,
+  SkipForward,
+  Ban,
+  Square,
+  GitBranch,
 } from "lucide-react";
 import {
   useEditor as use,
   kinds,
   states,
+  ops,
   format,
   type Kind,
   type Card,
   type Status,
 } from "./model";
+import { examples } from "./examples";
+import { Debugger, NodeConfig, stepInput } from "./NodeConfig";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
+import "./orchestration.css";
 
 const set = use.setState;
 const palette = Object.keys(kinds) as Kind[];
@@ -68,6 +76,9 @@ function Glyph({ kind }: { kind: Kind }) {
 function Light({ status }: { status?: Status }) {
   if (!status) return <CircleDashed className="muted" />;
   if (status === "success") return <Check className="success" />;
+  if (status === "skipped") return <SkipForward className="muted" />;
+  if (status === "cancelled" || status === "blocked")
+    return <Ban className="muted" />;
   if (status === "running" || status === "queued")
     return <LoaderCircle className="spin" />;
   return <AlertCircle className="failed" />;
@@ -80,14 +91,34 @@ function Block({ id, data }: NodeProps<Card>) {
       : undefined,
   );
   const { kind, name, value } = data;
+  const summary =
+    kind === "delay"
+      ? value + " ms"
+      : kind === "set"
+        ? data.key + " = " + value
+        : kind === "if" || kind === "filter"
+          ? (data.path || "输入") + " " + ops[data.op ?? "eq"] + " " + value
+          : value || kinds[kind].label;
   return (
     <div
       className={"block " + (focus ? "focus " : "") + (step?.status ?? "")}
       style={color(kind)}
     >
-      {kind !== "manual" && (
-        <Handle type="target" id="in" position={Position.Left} />
-      )}
+      {kind === "merge"
+        ? ["a", "b", "c", "d"].map((port, i) => (
+            <Handle
+              key={port}
+              type="target"
+              id={port}
+              position={Position.Left}
+              style={{ top: 14 + i * 24 + "%" }}
+            >
+              <span>{port.toUpperCase()}</span>
+            </Handle>
+          ))
+        : kind !== "manual" && (
+            <Handle type="target" id="in" position={Position.Left} />
+          )}
       <div className="nodeTop">
         <Glyph kind={kind} />
         <div className="grow">
@@ -98,12 +129,25 @@ function Block({ id, data }: NodeProps<Card>) {
       </div>
       <div className="summary">
         {kind === "http" && <b>GET</b>}
-        <span>{value || kinds[kind].label}</span>
+        <span title={summary}>{summary}</span>
         {step?.ms != null && <em>{step.ms}ms</em>}
       </div>
-      {kind !== "output" && (
-        <Handle type="source" id="out" position={Position.Right} />
-      )}
+      {kind === "if"
+        ? ["true", "false"].map((port, i) => (
+            <Handle
+              key={port}
+              type="source"
+              id={port}
+              position={Position.Right}
+              className={"route " + port}
+              style={{ top: (i ? 76 : 25) + "%" }}
+            >
+              <span>{i ? "否" : "是"}</span>
+            </Handle>
+          ))
+        : kind !== "output" && (
+            <Handle type="source" id="out" position={Position.Right} />
+          )}
     </div>
   );
 }
@@ -136,7 +180,7 @@ function Inspector() {
         </div>
       </div>
       <div className="tabs">
-        {["配置", "输入", "输出"].map((t) => (
+        {["配置", "输入", "输出", "调试"].map((t) => (
           <button
             key={t}
             className={tab === t ? "current" : ""}
@@ -157,6 +201,7 @@ function Inspector() {
                 onChange={(e) => config("name", e.target.value)}
               />
             </label>
+            <NodeConfig node={n} />
             {kind === "http" && (
               <>
                 <label>
@@ -226,19 +271,28 @@ function Inspector() {
               </p>
             )}
           </>
+        ) : tab === "调试" ? (
+          <Debugger key={run?.id} node={n} />
         ) : (
           <>
             {(dirty || run?.revision !== doc?.revision) && run && (
               <p>来自历史版本 v{run.revision}，不代表当前草稿。</p>
             )}
-            {step ? (
+            {step &&
+            ![
+              "skipped",
+              "blocked",
+              "queued",
+              "cancelled",
+              "interrupted",
+            ].includes(step.status) ? (
               <pre>
                 {tab === "输入"
-                  ? format(index > 0 ? run?.steps[index - 1].result : {})
+                  ? format(stepInput(run!, index))
                   : step.error || format(step.result)}
               </pre>
             ) : (
-              <p>运行后在此查看数据</p>
+              <p>{step ? states[step.status] : "运行后在此查看数据"}</p>
             )}
           </>
         )}
@@ -266,8 +320,22 @@ function ConsolePane() {
   useEffect(() => {
     if (active) toggle(true);
   }, [active]);
+  const outputs =
+    run?.steps.filter(
+      (step) =>
+        step.status === "success" &&
+        run.snapshot.nodes.some(
+          (n) => n.id === step.node && n.kind === "output",
+        ),
+    ) ?? [];
   const value =
-    run?.status === "success" ? format(run.steps.at(-1)?.result) : undefined;
+    run?.status === "success"
+      ? format(
+          outputs.length === 1
+            ? outputs[0].result
+            : Object.fromEntries(outputs.map((s) => [s.node, s.result])),
+        )
+      : undefined;
   const output =
     run?.steps.find((s) => s.error)?.error || value || "运行成功后在此查看输出";
   const points =
@@ -344,7 +412,14 @@ function ConsolePane() {
                         ? "未执行"
                         : "等待执行"}
                   </span>
-                  <code>{step?.error ?? ""}</code>
+                  <code className={step?.error ? "" : "extra"}>
+                    {step?.error ??
+                      (step?.branch
+                        ? "出口：" + (step.branch === "true" ? "是" : "否")
+                        : step?.attempts && step.attempts > 1
+                          ? "已尝试 " + step.attempts + " 次"
+                          : "")}
+                  </code>
                   <em>{step?.ms != null ? step.ms + " ms" : "—"}</em>
                 </button>
               );
@@ -436,16 +511,25 @@ function Editor() {
         key={doc?.id}
         nodes={nodes}
         nodeTypes={nodeTypes}
-        edges={edges.map((e) => ({
-          ...e,
-          animated:
-            !!run &&
-            !dirty &&
-            doc?.revision === run.revision &&
-            run.steps.some(
-              (s) => s.node === e.target && s.status === "running",
-            ),
-        }))}
+        edges={edges.map((e) => {
+          const steps =
+            run && !dirty && doc?.revision === run.revision ? run.steps : [];
+          const source = steps.find((s) => s.node === e.source);
+          const inactive =
+            source?.status === "skipped" ||
+            (!!source?.branch && source.branch !== e.sourceHandle);
+          return {
+            ...e,
+            className: inactive
+              ? "inactive"
+              : source?.status === "success"
+                ? "traversed"
+                : "",
+            animated:
+              !inactive &&
+              steps.some((s) => s.node === e.target && s.status === "running"),
+          };
+        })}
         onNodesChange={changeNodes}
         onEdgesChange={changeEdges}
         onConnect={connect}
@@ -630,18 +714,21 @@ function App() {
           <History />
           <span>运行历史</span>
         </button>
-        <button
-          className="primary"
-          disabled={!!s.active}
-          onClick={() => s.execute()}
-        >
-          {s.active ? (
-            <LoaderCircle className="spin" />
-          ) : (
+        {s.active ? (
+          <button
+            className="cancel"
+            disabled={s.active === "starting"}
+            onClick={() => s.cancel()}
+          >
+            <Square fill="currentColor" />
+            取消运行
+          </button>
+        ) : (
+          <button className="primary" onClick={() => s.execute()}>
             <Play fill="currentColor" />
-          )}
-          {s.active ? "运行中" : "运行工作流"}
-        </button>
+            运行工作流
+          </button>
+        )}
       </header>
       <main>
         <div className="work">
@@ -676,6 +763,18 @@ function App() {
                   <FilePlus2 />
                   从示例新建
                 </button>
+                <h4>M2 示例 · 创建副本</h4>
+                {examples.map((ex) => (
+                  <button
+                    key={ex.name}
+                    aria-label={"新建示例：" + ex.name}
+                    onClick={() => act(() => s.create(ex))}
+                  >
+                    <GitBranch />
+                    {ex.name}
+                  </button>
+                ))}
+                <hr />
                 <button className="danger" onClick={() => act(s.remove)}>
                   <Trash2 />
                   删除当前工作流

@@ -4,6 +4,12 @@ import {
   Globe2,
   Braces,
   SquareTerminal,
+  GitBranch,
+  Merge,
+  Variable,
+  TextCursorInput,
+  Filter,
+  Timer,
 } from "lucide-react";
 import {
   type Connection,
@@ -48,27 +54,97 @@ export const kinds = {
     color: "#4bd4a6",
     value: "",
   },
+  if: {
+    name: "条件判断",
+    icon: GitBranch,
+    en: "If / Else",
+    label: "选择分支",
+    color: "#bf9afa",
+    value: "100",
+  },
+  merge: {
+    name: "合并数据",
+    icon: Merge,
+    en: "Merge",
+    label: "按 A → D 顺序汇总",
+    color: "#62d5d9",
+    value: "",
+  },
+  set: {
+    name: "设置变量",
+    icon: Variable,
+    en: "Set Variable",
+    label: "定义变量",
+    color: "#7bc6f4",
+    value: "{{ input }}",
+  },
+  template: {
+    name: "文本模板",
+    icon: TextCursorInput,
+    en: "Template",
+    label: "格式化输出",
+    color: "#ed96cc",
+    value: "{{ input }}",
+  },
+  filter: {
+    name: "数据过滤",
+    icon: Filter,
+    en: "Filter",
+    label: "筛选数组",
+    color: "#70ddb9",
+    value: "0",
+  },
+  delay: {
+    name: "延迟",
+    icon: Timer,
+    en: "Delay",
+    label: "等待",
+    color: "#f5b965",
+    value: "1000",
+  },
 };
 export type Kind = keyof typeof kinds;
+export type Config = {
+  name: string;
+  kind: Kind;
+  value: string;
+  key?: string;
+  path?: string;
+  op?: "gt" | "lt" | "eq" | "ne" | "ge" | "le" | "contains";
+  retries?: number;
+};
+export const ops = {
+  eq: "等于",
+  ne: "不等于",
+  gt: "大于",
+  ge: "大于等于",
+  lt: "小于",
+  le: "小于等于",
+  contains: "包含",
+};
 export type Point = {
   id: string;
-  kind: Kind;
-  name: string;
-  value: string;
   x: number;
   y: number;
-};
+} & Config;
 type Link = {
   source: string;
   target: string;
-  sourceHandle: "out";
-  targetHandle: "in";
+  sourceHandle: "out" | "true" | "false";
+  targetHandle: "in" | "a" | "b" | "c" | "d";
 };
-type Graph = { nodes: Point[]; edges: Link[] };
+export type Graph = { nodes: Point[]; edges: Link[] };
 type Info = { id: string; revision: number; name: string };
 type Doc = Info & { graph: Graph };
 export type Status =
-  "queued" | "running" | "success" | "failed" | "interrupted";
+  | "queued"
+  | "running"
+  | "success"
+  | "failed"
+  | "interrupted"
+  | "skipped"
+  | "blocked"
+  | "cancelled";
 export type Summary = {
   id: string;
   status: Status;
@@ -83,10 +159,13 @@ export type Run = Summary & {
     status: Status;
     ms: number | null;
     error?: string;
+    input: unknown;
+    branch?: "true" | "false";
+    attempts?: number;
     result: unknown;
   }[];
 };
-export type Card = Node<{ name: string; kind: Kind; value: string }, "block">;
+export type Card = Node<Config, "block">;
 export const busy = (r?: Summary) =>
   r?.status === "queued" || r?.status === "running";
 export const states = {
@@ -95,18 +174,23 @@ export const states = {
   success: "成功",
   failed: "失败",
   interrupted: "已中断",
+  skipped: "已跳过",
+  blocked: "上游失败",
+  cancelled: "已取消",
 };
 export const format = (value: unknown) =>
   JSON.stringify(value, null, 2) ?? "暂无数据";
 export const starter = (): Graph => {
-  const nodes = (Object.keys(kinds) as Kind[]).map((kind, i) => ({
-    id: kind,
-    kind,
-    name: kinds[kind].name,
-    value: kinds[kind].value,
-    x: i * 274,
-    y: i > 1 ? 158 : 0,
-  }));
+  const nodes = (["manual", "http", "extract", "output"] as Kind[]).map(
+    (kind, i) => ({
+      id: kind,
+      kind,
+      name: kinds[kind].name,
+      value: kinds[kind].value,
+      x: i * 274,
+      y: i > 1 ? 158 : 0,
+    }),
+  );
   return {
     nodes,
     edges: nodes.slice(1).map((n, i) => ({
@@ -146,7 +230,7 @@ function hydrate(g: Graph) {
   }));
   const edges: Edge[] = g.edges.map((e) => ({
     ...e,
-    id: e.source + "-" + e.target,
+    id: [e.source, e.sourceHandle, e.target, e.targetHandle].join(":"),
   }));
   return { nodes, edges };
 }
@@ -157,11 +241,11 @@ function graph(s: Editor): Graph {
       ...data,
       ...position,
     })),
-    edges: s.edges.map(({ source, target }) => ({
+    edges: s.edges.map(({ source, target, sourceHandle, targetHandle }) => ({
       source,
       target,
-      sourceHandle: "out",
-      targetHandle: "in",
+      sourceHandle: sourceHandle as Link["sourceHandle"],
+      targetHandle: targetHandle as Link["targetHandle"],
     })),
   };
 }
@@ -182,16 +266,17 @@ type Editor = {
   zoom: number;
   init: () => Promise<void>;
   load: (id: string) => Promise<void>;
-  create: (sample: boolean) => Promise<void>;
+  create: (sample: boolean | { name: string; graph: Graph }) => Promise<void>;
   remove: () => Promise<void>;
   rename: (name: string) => void;
-  config: (key: "name" | "value", value: string) => void;
+  config: (key: Exclude<keyof Config, "kind">, value: string | number) => void;
   changeNodes: (changes: NodeChange<Card>[]) => void;
   changeEdges: (changes: EdgeChange[]) => void;
   connect: (link: Connection) => void;
   add: (kind: Kind, x: number, y: number) => void;
   save: () => Promise<void>;
   execute: () => Promise<void>;
+  cancel: () => Promise<void>;
   inspect: (id: string) => Promise<void>;
 };
 let change = 0;
@@ -318,12 +403,18 @@ export const useEditor = create<Editor>((set, get) => {
     });
     if (history.length) await inspect(history[0].id);
   }
-  async function create(sample: boolean) {
+  async function create(sample: boolean | { name: string; graph: Graph }) {
     await save();
-    const doc = await api<Doc>("/workflows", "POST", {
-      name: sample ? "订单数据提取" : "未命名工作流",
-      graph: sample ? starter() : { nodes: [], edges: [] },
-    });
+    const doc = await api<Doc>(
+      "/workflows",
+      "POST",
+      typeof sample === "object"
+        ? sample
+        : {
+            name: sample ? "订单数据提取" : "未命名工作流",
+            graph: sample ? starter() : { nodes: [], edges: [] },
+          },
+    );
     set({ flows: [doc, ...get().flows] });
     await load(doc.id);
   }
@@ -397,24 +488,32 @@ export const useEditor = create<Editor>((set, get) => {
       if (changes.some((c) => c.type === "remove")) edit({ edges });
       else set({ edges });
     },
-    connect({ source, target }) {
+    connect({ source, target, sourceHandle, targetHandle }) {
       const edges = get().edges;
-      if (edges.some((e) => e.source === source || e.target === target))
-        return set({ error: "端口已连接，请先删除旧连线" });
-      let next: string | undefined = target;
-      while (next) {
-        if (next === source) return set({ error: "不能创建环路" });
-        next = edges.find((e) => e.source === next)?.target;
+      if (edges.length >= 48) return set({ error: "最多 48 条连线" });
+      if (
+        edges.some(
+          (e) => e.target === target && e.targetHandle === targetHandle,
+        )
+      )
+        return set({ error: "输入端口已连接，请先删除旧连线" });
+      const queue = [target],
+        seen = new Set<string>();
+      for (const id of queue) {
+        if (id === source) return set({ error: "不能创建环路" });
+        if (seen.has(id)) continue;
+        seen.add(id);
+        for (const e of edges) if (e.source === id) queue.push(e.target);
       }
       edit({
         edges: [
           ...edges,
           {
-            id: source + "-" + target,
+            id: [source, sourceHandle, target, targetHandle].join(":"),
             source,
             target,
-            sourceHandle: "out",
-            targetHandle: "in",
+            sourceHandle,
+            targetHandle,
           },
         ],
       });
@@ -430,12 +529,28 @@ export const useEditor = create<Editor>((set, get) => {
           {
             id,
             type: "block",
-            data: { name, value, kind },
+            data: {
+              name,
+              value,
+              kind,
+              ...(kind === "set" ? { key: id } : {}),
+              ...(kind === "if" ? { path: "input", op: "ge" } : {}),
+            },
             position: { x, y },
           },
         ],
         selected: id,
       });
+    },
+    async cancel() {
+      const id = get().active;
+      if (!id || id === "starting") return;
+      try {
+        await api("/runs/" + id + "/cancel", "POST");
+        if (get().active === id) await inspect(id);
+      } catch (e) {
+        fail(e);
+      }
     },
     async execute() {
       if (get().active) return;
