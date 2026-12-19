@@ -44,6 +44,14 @@ import {
   Ban,
   Square,
   GitBranch,
+  Undo2,
+  Redo2,
+  Network,
+  Keyboard,
+  Sun,
+  Moon,
+  Layers3,
+  RotateCcw,
 } from "lucide-react";
 import {
   useEditor as use,
@@ -62,6 +70,8 @@ import { Debugger, NodeConfig, stepInput } from "./NodeConfig";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 import "./orchestration.css";
+import { Studio } from "./Studio";
+import "./studio.css";
 
 const set = use.setState;
 const palette = Object.keys(kinds) as Kind[];
@@ -451,7 +461,15 @@ function ConsolePane() {
     </div>
   );
 }
-function Editor() {
+function Editor({
+  light,
+  show,
+  menu,
+}: {
+  light: boolean;
+  show: (s: string) => void;
+  menu: string;
+}) {
   const {
     nodes,
     edges,
@@ -463,6 +481,10 @@ function Editor() {
     run,
     dirty,
     doc,
+    past,
+    future,
+    travel,
+    layout,
   } = use();
   const [hand, pan] = useState(false);
   const [library, toggle] = useState(false);
@@ -470,6 +492,62 @@ function Editor() {
   const rf = useReactFlow();
   const fit = () =>
     rf.fitView({ padding: 0.095, maxZoom: 1.15, duration: 240 });
+  function rearrange(action: () => void) {
+    action();
+    requestAnimationFrame(() => void fit());
+  }
+  useEffect(() => {
+    function keydown(e: KeyboardEvent) {
+      if (
+        e.isComposing ||
+        e.altKey ||
+        e.defaultPrevented ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (e.key === "Escape") {
+        if (menu) show("");
+        else if (library) toggle(false);
+        else set({ selected: "" });
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (menu) return;
+      if ((e.ctrlKey || e.metaKey) && key === "s") {
+        e.preventDefault();
+        if (!e.repeat)
+          void use
+            .getState()
+            .save()
+            .catch((err) => set({ error: err.message }));
+        return;
+      }
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.closest("input,textarea,select"))
+      )
+        return;
+      const commands: Record<string, () => void> =
+        e.ctrlKey || e.metaKey
+          ? {
+              z: () => travel(e.shiftKey ? "future" : "past"),
+              y: () => travel("future"),
+              enter: () => void use.getState().execute(),
+            }
+          : {
+              l: () => rearrange(layout),
+              f: () => void fit(),
+              a: () => toggle(!library),
+              "?": () => show("help"),
+            };
+      if (!Object.hasOwn(commands, key)) return;
+      e.preventDefault();
+      if (!e.repeat) commands[key]();
+    }
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [menu, library, rf]);
   useEffect(() => {
     const ro = new ResizeObserver(() => {
       if (nodes.length) void fit();
@@ -555,10 +633,14 @@ function Editor() {
         fitViewOptions={{ padding: 0.095, maxZoom: 1.15 }}
         minZoom={0.18}
         maxZoom={2}
-        deleteKeyCode={["Delete", "Backspace"]}
-        colorMode="dark"
+        deleteKeyCode={menu ? null : ["Delete", "Backspace"]}
+        colorMode={light ? "light" : "dark"}
       >
-        <Background color="#383940" gap={20} size={1.15} />
+        <Background
+          color={light ? "#c4c8db" : "#383940"}
+          gap={20}
+          size={1.15}
+        />
         <Panel position="top-left" className="tools">
           <button
             className="new"
@@ -583,6 +665,31 @@ function Editor() {
           >
             <Hand />
           </button>
+          <i />
+          <button
+            disabled={!past.length}
+            aria-label="撤销"
+            title="撤销 Ctrl+Z"
+            onClick={() => travel("past")}
+          >
+            <Undo2 />
+          </button>
+          <button
+            disabled={!future.length}
+            aria-label="重做"
+            title="重做 Ctrl+Shift+Z"
+            onClick={() => travel("future")}
+          >
+            <Redo2 />
+          </button>
+          <button
+            disabled={!nodes.length}
+            aria-label="自动布局"
+            title="自动布局 L"
+            onClick={() => rearrange(layout)}
+          >
+            <Network className="horizontal" />
+          </button>
         </Panel>
         <Panel position="top-right" className="counts">
           <LayoutGrid />
@@ -604,6 +711,14 @@ function Editor() {
           <i />
           <button title="适应画布" onClick={fit}>
             <Maximize />
+          </button>
+          <i />
+          <button
+            aria-label="快捷键"
+            title="快捷键 ?"
+            onClick={() => show("help")}
+          >
+            <Keyboard />
           </button>
         </Panel>
       </ReactFlow>
@@ -642,22 +757,31 @@ function App() {
   const s = use();
   const [menu, show] = useState("");
   const [switching, switchView] = useState(false);
+  const [light, setLight] = useState(
+    () => localStorage.getItem("fp-theme") === "light",
+  );
+  useEffect(() => {
+    const theme = light ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("fp-theme", theme);
+  }, [light]);
+  function recover(source: "run" | "release", id: string, rev: number) {
+    if (
+      confirm(
+        "将 v" +
+          rev +
+          " 的节点和连线恢复为新草稿？保留当前名称，不改变生效版本或运行历史。",
+      )
+    )
+      void act(() => s.restore(source, id));
+  }
   useEffect(() => {
     void s.init();
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") show("");
-      if (e.ctrlKey && e.key === "s") {
-        e.preventDefault();
-        void act(s.save);
-      }
-    };
     const warn = (e: BeforeUnloadEvent) => {
       if (use.getState().dirty) e.preventDefault();
     };
-    window.addEventListener("keydown", escape);
     window.addEventListener("beforeunload", warn);
     return () => {
-      window.removeEventListener("keydown", escape);
       window.removeEventListener("beforeunload", warn);
     };
   }, []);
@@ -703,6 +827,23 @@ function App() {
         />
         <div className="grow" />
         <button
+          aria-label="模板库"
+          title="模板库与导入导出"
+          className="templates"
+          disabled={s.active === "starting"}
+          onClick={() => show("templates")}
+        >
+          <Layers3 />
+          <span>模板库</span>
+        </button>
+        <button
+          title={light ? "切换深色主题" : "切换浅色主题"}
+          aria-label={light ? "切换深色主题" : "切换浅色主题"}
+          onClick={() => setLight(!light)}
+        >
+          {light ? <Moon /> : <Sun />}
+        </button>
+        <button
           className="saved"
           title="保存 Ctrl+S"
           onClick={() => act(s.save)}
@@ -732,7 +873,11 @@ function App() {
           <History />
           <span>运行历史</span>
         </button>
-        <Automation key={s.doc.id} fid={s.doc.id} />
+        <Automation
+          key={s.doc.id}
+          fid={s.doc.id}
+          restore={(id, rev) => recover("release", id, rev)}
+        />
         {s.active ? (
           <button
             className="cancel"
@@ -752,13 +897,16 @@ function App() {
       <main>
         <div className="work">
           <ReactFlowProvider>
-            <Editor />
+            <Editor light={light} show={show} menu={menu} />
           </ReactFlowProvider>
           <ConsolePane />
         </div>
         <Inspector />
       </main>
-      {menu && (
+      {(menu === "templates" || menu === "help") && (
+        <Studio help={menu === "help"} close={() => show("")} act={act} />
+      )}
+      {(menu === "flows" || menu === "history") && (
         <>
           <div className="shade" onClick={() => show("")} />
           <div className={"popup " + menu}>
@@ -804,25 +952,35 @@ function App() {
                 <h4>运行历史 · 最近 30 次</h4>
                 {!s.history.length && <p>暂无运行记录</p>}
                 {s.history.map((r) => (
-                  <button
-                    key={r.id}
-                    disabled={!!s.active}
-                    onClick={() =>
-                      act(async () => {
-                        set({ tab: "log" });
-                        await s.inspect(r.id);
-                      })
-                    }
-                  >
-                    <Light status={r.status} />
-                    {new Date(r.started).toLocaleString("zh-CN", {
-                      hour12: false,
-                    })}{" "}
-                    <small>
-                      {sourceName[r.source]} · v{r.revision}
-                    </small>
-                    <ChevronRight />
-                  </button>
+                  <div className="row runRow" key={r.id}>
+                    <button
+                      disabled={!!s.active}
+                      onClick={() =>
+                        act(async () => {
+                          set({ tab: "log" });
+                          await s.inspect(r.id);
+                        })
+                      }
+                    >
+                      <Light status={r.status} />
+                      {new Date(r.started).toLocaleString("zh-CN", {
+                        hour12: false,
+                      })}{" "}
+                      <small>
+                        {sourceName[r.source]} · v{r.revision}
+                      </small>
+                      <ChevronRight />
+                    </button>
+                    <button
+                      className="recover"
+                      disabled={!!s.active}
+                      aria-label={"恢复运行版本 v" + r.revision}
+                      title="从此快照恢复草稿"
+                      onClick={() => recover("run", r.id, r.revision)}
+                    >
+                      <RotateCcw />
+                    </button>
+                  </div>
                 ))}
               </>
             )}

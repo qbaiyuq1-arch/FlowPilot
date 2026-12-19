@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { arrange } from "./layout";
 import {
   MousePointerClick,
   Sparkles,
@@ -157,6 +158,7 @@ type Link = {
 export type Graph = { nodes: Point[]; edges: Link[] };
 type Info = { id: string; revision: number; name: string };
 type Doc = Info & { graph: Graph };
+type Frame = Pick<Doc, "name" | "graph">;
 export type Status =
   | "queued"
   | "running"
@@ -272,6 +274,12 @@ function graph(s: Editor): Graph {
   };
 }
 type Editor = {
+  past: Frame[];
+  future: Frame[];
+  travel: (direction: "past" | "future") => void;
+  layout: () => void;
+  restore: (source: "run" | "release", id: string) => Promise<void>;
+  importFile: (file: File) => Promise<void>;
   flows: Info[];
   origins: string[];
   doc?: Doc;
@@ -307,12 +315,27 @@ let live: WebSocket | undefined;
 let timer: number;
 let request = 0;
 export const useEditor = create<Editor>((set, get) => {
+  let group = "",
+    last = 0;
+  function frame(): Frame {
+    return { name: get().doc!.name, graph: graph(get()) };
+  }
+  function record(key = "") {
+    const now = performance.now();
+    const merge = key && key === group && (key === "drag" || now - last < 650);
+    last = now;
+    group = key;
+    return {
+      past: merge ? get().past : [...get().past.slice(-29), frame()],
+      future: [],
+    };
+  }
   function fail(error: unknown) {
     set({ error: error instanceof Error ? error.message : "请求失败" });
   }
-  function edit(patch: Partial<Editor>) {
+  function edit(patch: Partial<Editor>, history: Partial<Editor> = record()) {
     change++;
-    set({ ...patch, dirty: true, error: "" });
+    set({ ...history, ...patch, dirty: true, error: "" });
     window.clearTimeout(timer);
     timer = window.setTimeout(() => get().save().catch(fail), 650);
   }
@@ -409,7 +432,10 @@ export const useEditor = create<Editor>((set, get) => {
     request++;
     live?.close();
     localStorage.setItem("flowpilot", id);
+    group = "";
     set({
+      past: [],
+      future: [],
       doc,
       ...hydrate(doc.graph),
       history,
@@ -437,10 +463,75 @@ export const useEditor = create<Editor>((set, get) => {
             graph: sample ? starter() : { nodes: [], edges: [] },
           },
     );
+    await openCopy(doc);
+  }
+  async function openCopy(doc: Doc) {
     set({ flows: [doc, ...get().flows] });
     await load(doc.id);
   }
   return {
+    past: [],
+    future: [],
+    travel(direction) {
+      const s = get();
+      const next = s[direction].at(-1);
+      if (!next || !s.doc) return;
+      group = "";
+      const other = direction === "past" ? "future" : "past";
+      edit(
+        {
+          ...hydrate(next.graph),
+          selected: "",
+          doc: { ...s.doc, name: next.name },
+        },
+        {
+          [direction]: s[direction].slice(0, -1),
+          [other]: [...s[other], frame()],
+        },
+      );
+    },
+    layout() {
+      const s = get();
+      const nodes = arrange(s.nodes, s.edges);
+      if (!nodes) return set({ error: "连线包含环路或无效端点，无法布局" });
+      if (
+        nodes.some(
+          ({ position: p }, i) =>
+            p.x !== s.nodes[i].position.x || p.y !== s.nodes[i].position.y,
+        )
+      )
+        edit({ nodes });
+    },
+    async restore(source, id) {
+      await save();
+      const current = get().doc!;
+      const doc = await api<Doc>(
+        "/workflows/" + current.id + "/restore",
+        "POST",
+        { revision: current.revision, source, id },
+      );
+      set({
+        ...record(),
+        doc,
+        ...hydrate(doc.graph),
+        selected: "",
+        dirty: false,
+        error: "",
+        flows: get().flows.map((f) => (f.id === doc.id ? doc : f)),
+      });
+    },
+    async importFile(file) {
+      if (file.size > 256 * 1024) throw Error("模板不能超过 256 KiB");
+      await save();
+      const res = await fetch("/api/workflows/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: file,
+      });
+      const doc = await res.json();
+      if (!res.ok) throw Error(doc.detail || "无法导入模板");
+      await openCopy(doc);
+    },
     flows: [],
     origins: [],
     nodes: [],
@@ -484,31 +575,45 @@ export const useEditor = create<Editor>((set, get) => {
       if (flows.length) await load(flows[0].id);
       else await create(true);
     },
-    rename: (name) => edit({ doc: { ...get().doc!, name } }),
+    rename: (name) => edit({ doc: { ...get().doc!, name } }, record("name")),
     config: (key, value) =>
-      edit({
-        nodes: get().nodes.map((n) =>
-          n.id === get().selected
-            ? { ...n, data: { ...n.data, [key]: value } }
-            : n,
-        ),
-      }),
+      edit(
+        {
+          nodes: get().nodes.map((n) =>
+            n.id === get().selected
+              ? { ...n, data: { ...n.data, [key]: value } }
+              : n,
+          ),
+        },
+        record(get().selected + ":" + key),
+      ),
     changeNodes(changes) {
       const nodes = applyNodeChanges(changes, get().nodes);
       if (changes.some((c) => c.type === "position" || c.type === "remove")) {
         const ids = new Set(nodes.map((n) => n.id));
-        edit({
-          nodes,
-          edges: get().edges.filter(
-            (e) => ids.has(e.source) && ids.has(e.target),
-          ),
-        });
+        const removing = changes.some((c) => c.type === "remove");
+        edit(
+          {
+            nodes,
+            selected: ids.has(get().selected) ? get().selected : "",
+            edges: get().edges.filter(
+              (e) => ids.has(e.source) && ids.has(e.target),
+            ),
+          },
+          record(removing ? "delete" : "drag"),
+        );
+        if (!changes.some((c) => c.type === "position" && c.dragging))
+          group = "";
       } else set({ nodes });
     },
     changeEdges(changes) {
       const edges = applyEdgeChanges(changes, get().edges);
-      if (changes.some((c) => c.type === "remove")) edit({ edges });
-      else set({ edges });
+      if (changes.some((c) => c.type === "remove")) {
+        edit({ edges }, record("delete"));
+        queueMicrotask(() => {
+          if (group === "delete") group = "";
+        });
+      } else set({ edges });
     },
     connect({ source, target, sourceHandle, targetHandle }) {
       const edges = get().edges;

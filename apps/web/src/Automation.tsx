@@ -69,9 +69,15 @@ export function Downloads({ run }: { run: Run }) {
   );
 }
 
-export function Automation({ fid }: { fid: string }) {
+export function Automation({
+  fid,
+  restore,
+}: {
+  fid: string;
+  restore: (id: string, rev: number) => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { doc, dirty, save } = useEditor();
+  const { doc, dirty, save, active } = useEditor();
   const [release, setRelease] = useState<Release | null>(null);
   const [cron, setCron] = useState("0 8 * * *");
   const [enabled, schedule] = useState(false);
@@ -300,6 +306,14 @@ export function Automation({ fid }: { fid: string }) {
               </div>
             )}
             <div className="row actions">
+              {ahead && release && (
+                <button
+                  disabled={busy || !!active}
+                  onClick={() => restore(release.id, release.revision)}
+                >
+                  恢复生效版
+                </button>
+              )}
               {release && (
                 <button
                   className="danger"

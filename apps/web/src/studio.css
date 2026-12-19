@@ -1,0 +1,300 @@
+.horizontal {
+  transform: rotate(-90deg);
+}
+.tools button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.popup .runRow {
+  gap: 0;
+}
+.popup .recover {
+  width: 36px;
+  flex: none;
+  color: var(--purple);
+}
+.popup.history {
+  min-width: min(390px, 96vw);
+  max-width: 96vw;
+}
+.runRow small {
+  margin-left: auto;
+}
+.studio {
+  width: min(630px, 94vw);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+.cards button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  height: auto;
+  padding: 16px;
+  border-radius: 12px;
+}
+.cards strong {
+  font-size: 15px;
+}
+.cards button:hover {
+  border-color: var(--purple);
+  background: color-mix(in srgb, var(--purple) 7%, var(--panel));
+}
+.cards .row {
+  gap: 6px;
+}
+.cards .row:first-child {
+  justify-content: space-between;
+}
+.cards .row:first-child svg {
+  color: var(--purple);
+}
+.cards .row:last-child svg {
+  width: 15px;
+}
+.cards small {
+  margin-left: auto;
+}
+.studio .actions {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  flex-wrap: wrap;
+}
+.studio p {
+  font-size: 12px;
+}
+.studio > p {
+  margin: 12px 0 0;
+}
+.shortcuts {
+  margin-top: 18px;
+}
+.shortcuts .row {
+  padding: 9px 0;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+}
+kbd {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--purple);
+}
+.automate .actions {
+  flex-wrap: wrap;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --line: #dce0ec;
+  --panel: #fff;
+  --text: #626a80;
+  --purple: #6541cc;
+  --ink: #22283c;
+  --soft: #f5f6fb;
+  --stroke: #d2d6e6;
+  color: var(--ink);
+  background: var(--soft);
+}
+.react-flow.light {
+  --xy-background-color: #f3f5fb;
+  --xy-edge-stroke: #8087a6;
+  --xy-edge-stroke-width: 1.8;
+  --xy-edge-stroke-selected: var(--purple);
+  --xy-connectionline-stroke: var(--purple);
+}
+[data-theme="light"] {
+  header,
+  .tools,
+  .automate,
+  .popup,
+  .console {
+    background: var(--panel);
+    border-color: var(--line);
+  }
+  .tools,
+  .popup,
+  .block {
+    box-shadow: 0 5px 18px #28315812;
+  }
+  .tools i {
+    background: var(--line);
+  }
+  button:not(.primary, .publish, .cancel),
+  label,
+  aside summary,
+  p span,
+  .trigger label.row,
+  .summary {
+    color: #454c64;
+  }
+  button:not(.primary, .publish, .cancel):hover,
+  .name:hover,
+  button.chosen,
+  .empty button,
+  .downloads a:hover {
+    background: #efebff;
+    color: var(--purple);
+  }
+  .primary {
+    background: #6947db;
+  }
+  .block {
+    color: var(--ink);
+    background: linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--accent) 8%, white),
+      white
+    );
+    border-color: #c9cfe2;
+  }
+  .block.focus,
+  .selected .block {
+    border-color: var(--purple);
+    box-shadow: 0 0 0 3px #825dff26;
+  }
+  .block.failed {
+    border-color: #cc344d;
+  }
+  .summary {
+    border-color: var(--line);
+  }
+  .glyph,
+  .cards .row:last-child svg {
+    filter: brightness(0.65) saturate(1.45);
+  }
+  .react-flow__handle {
+    border-color: white;
+  }
+  .react-flow__handle span {
+    text-shadow: none;
+    color: #555b70;
+  }
+  .route.true {
+    --route: #087555;
+  }
+  .route.false {
+    --route: #b34b18;
+  }
+  .notice,
+  .publish {
+    background: #f3efff;
+    color: var(--purple);
+    border-color: #d7ceff;
+  }
+  .notice code,
+  .trigger p code,
+  .downloads a,
+  .tabs button.current,
+  .new svg {
+    color: var(--purple);
+  }
+  .publish.live {
+    background: #e1f8ee;
+    color: #07674b;
+    border-color: #abdaca;
+  }
+  .publish.ahead {
+    background: #fff3e3;
+    color: #924800;
+    border-color: #efceaa;
+  }
+  .trigger,
+  .hookurl,
+  label input,
+  aside textarea,
+  aside select,
+  .schedule select,
+  .schedule input,
+  .method,
+  .connect button {
+    background: var(--soft);
+    color: var(--ink);
+    border-color: var(--stroke);
+  }
+  .logLine .row,
+  .logLine code.extra {
+    color: var(--text);
+  }
+  .summary b,
+  .method b,
+  .success:not(.block),
+  .versionLine span {
+    color: #087555;
+  }
+  .logLine code,
+  .failed:not(.block),
+  button.danger:hover {
+    color: #b52542;
+  }
+  pre {
+    color: #1f5398;
+  }
+  .toast {
+    background: #ffebef;
+    color: #9c1632;
+    border-color: #ffa8b9;
+  }
+}
+@media (max-width: 1320px) {
+  .templates span,
+  .saved span {
+    display: none;
+  }
+  header {
+    gap: 6px;
+    padding: 0 12px;
+  }
+  header .name {
+    width: 15vw;
+  }
+}
+@media (max-width: 1000px) {
+  .react-flow__panel.counts {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  header {
+    gap: 2px;
+    padding: 0 6px;
+  }
+  header button {
+    padding: 0 6px;
+  }
+  header .brand,
+  .tools i {
+    display: none;
+  }
+  header .primary,
+  header .cancel {
+    font-size: 0;
+    gap: 0;
+  }
+  .cards {
+    grid-template-columns: 1fr;
+  }
+  .react-flow .react-flow__panel {
+    margin: 12px;
+  }
+  .tools button {
+    padding: 0 6px;
+  }
+  .popup.history {
+    right: 2vw;
+    font-size: 12px;
+  }
+  .popup .runRow button {
+    padding: 0 4px;
+    gap: 4px;
+  }
+  .popup .runRow small {
+    font-size: 11px;
+  }
+}
