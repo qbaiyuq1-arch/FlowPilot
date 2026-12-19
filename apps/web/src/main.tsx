@@ -765,7 +765,11 @@ function App() {
                 </button>
                 <h4>M2 示例 · 创建副本</h4>
                 {examples.map((ex) => (
-                  <button key={ex.name} onClick={() => act(() => s.create(ex))}>
+                  <button
+                    key={ex.name}
+                    aria-label={"新建示例：" + ex.name}
+                    onClick={() => act(() => s.create(ex))}
+                  >
                     <GitBranch />
                     {ex.name}
                   </button>

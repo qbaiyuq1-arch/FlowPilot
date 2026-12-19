@@ -4,7 +4,7 @@ const button = (page: Page, name: string) =>
 async function create(page: Page, name: string) {
   await page.goto("/");
   await button(page, "工作流列表").click();
-  await button(page, name).click();
+  await button(page, "新建示例：" + name).click();
   await expect(page.getByLabel("工作流名称")).toHaveValue(name);
 }
 async function remove(page: Page) {

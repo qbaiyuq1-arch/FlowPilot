@@ -18,7 +18,7 @@ def bounded(value):
 
 def render(text, context):
     references(text)
-    match = TOKEN.fullmatch(text)
+    match = TOKEN.fullmatch(text.strip())
     if match:
         return extract(context, match[1])
     parts = []
@@ -38,7 +38,7 @@ def literal(text, context):
     if "{{" in text:
         return render(text, context)
     try:
-        value = json.loads(text)
+        value = json.loads(text, parse_constant=str)
     except json.JSONDecodeError:
         return text
     bounded(value)
@@ -107,4 +107,9 @@ async def attempt(n, context, request, notify):
             if i >= retries:
                 raise
             await asyncio.sleep(0.25 * (2**i))
+        except ValueError:
+            raise
+        except Exception as exc:
+            # Preserve cancellation (BaseException); do not leak dependency messages.
+            raise ValueError(f"节点执行异常：{type(exc).__name__}") from exc
     raise RuntimeError("unreachable")

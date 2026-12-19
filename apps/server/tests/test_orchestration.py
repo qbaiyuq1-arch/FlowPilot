@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 
@@ -82,3 +83,23 @@ def test_cancel_running_and_queued(client):
         for rid in runs:
             client.post(rid + "/cancel")
         client.delete(path).raise_for_status()
+
+
+def test_debug_size_per_value(client):
+    payload = {
+        "node": node("t", "template", "{{ input }}"),
+        "input": "ok",
+        "outputs": {"left": "x" * 150000, "right": "x" * 150000},
+    }
+    assert client.post("/api/debug", json=payload).status_code == 200
+    payload["outputs"]["left"] = "x" * 270000
+    assert client.post("/api/debug", json=payload).status_code == 422
+
+
+async def test_debug_concurrency_limit(client):
+    payload = {"node": node("delay", "delay", "1200"), "input": "demo"}
+    async with httpx.AsyncClient(
+        base_url=client.base_url, cookies=client.cookies, trust_env=False
+    ) as c:
+        responses = await asyncio.gather(*(c.post("/api/debug", json=payload) for _ in range(3)))
+        assert sorted(r.status_code for r in responses) == [200, 200, 429]

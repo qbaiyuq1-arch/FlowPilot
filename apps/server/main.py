@@ -114,7 +114,11 @@ async def debug(payload: Debug):
             count = attempts
 
         try:
-            bounded(ctx)
+            if len(payload.outputs) > 24 or len(payload.variables) > 24:
+                raise ValueError("调试上下文最多允许 24 个节点及变量")
+            bounded(payload.input)
+            for value in (*payload.outputs.values(), *payload.variables.values()):
+                bounded(value)
             result = await attempt(payload.node, ctx, request, notify)
         except (ValueError, RecursionError) as exc:
             raise HTTPException(422, str(exc)) from exc

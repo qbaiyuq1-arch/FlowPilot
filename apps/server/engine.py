@@ -48,6 +48,8 @@ def references(text):
 
 
 def check_config(n: Node):
+    if n.kind in ("if", "filter") and n.path and not re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", n.path):
+        raise ValueError("条件字段格式错误，请使用点号路径")
     if n.kind in ("http", "extract", "template") and not n.value.strip():
         raise ValueError(f"{n.name} 缺少参数")
     if n.kind == "set" and not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", n.key):
@@ -94,6 +96,18 @@ def validate(graph: Graph) -> list[Node]:
         if n.kind == "if" and {e.sourceHandle for e in outgoing[n.id]} != {"true", "false"}:
             raise ValueError("条件节点需要连接是、否两个出口")
 
+    # One bit per possible combination of IF decisions. A reference is safe if
+    # its producer runs in every combination that activates its consumer.
+    gates = [n.id for n in graph.nodes if n.kind == "if"]
+    if len(gates) > 16:
+        raise ValueError("条件节点超过 16 个")
+    width = 1 << len(gates)
+    truth = {}
+    for i, key in enumerate(gates):
+        block = 1 << i
+        truth[key] = int(("1" * block + "0" * block) * (width // (2 * block)), 2)
+    active = dict.fromkeys(nodes, 0)
+    active[starts[0].id] = (1 << width) - 1
     order = list(starts)
     ancestors = {}
     variables = {}
@@ -108,21 +122,24 @@ def validate(graph: Graph) -> list[Node]:
             parts = ref.split(".")
             if parts[0] == "input":
                 continue
-            if parts[0] == "vars" and len(parts) > 1 and variables.get(parts[1]) in upstream:
-                continue
-            if (
-                parts[0] == "nodes"
-                and len(parts) > 2
-                and parts[1] in upstream
-                and parts[2] == "output"
-            ):
-                continue
-            raise ValueError(f"{n.name} 引用了不可用的上游字段：{ref}")
+            producer = None
+            if parts[0] == "vars" and len(parts) > 1:
+                producer = variables.get(parts[1])
+            elif parts[0] == "nodes" and len(parts) > 2 and parts[2] == "output":
+                producer = parts[1]
+            if producer not in upstream:
+                raise ValueError(f"{n.name} 引用了不可用的上游字段：{ref}")
+            if active[n.id] & ~active[producer]:
+                raise ValueError(f"{n.name} 引用的 {ref} 可能被跳过，请改用合并结果")
         if n.kind == "set":
             if n.key in variables:
                 raise ValueError(f"变量名重复：{n.key}")
             variables[n.key] = n.id
         for edge in outgoing[n.id]:
+            mask = active[n.id]
+            if n.kind == "if":
+                mask &= truth[n.id] if edge.sourceHandle == "true" else ~truth[n.id]
+            active[edge.target] |= mask
             counts[edge.target] -= 1
             if counts[edge.target] == 0:
                 order.append(nodes[edge.target])
