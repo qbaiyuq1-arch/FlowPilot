@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 import {
   useEditor as use,
+  api,
   kinds,
   states,
   ops,
@@ -56,6 +57,7 @@ import {
   type Status,
 } from "./model";
 import { examples } from "./examples";
+import { Automation, Downloads, sourceName } from "./Automation";
 import { Debugger, NodeConfig, stepInput } from "./NodeConfig";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
@@ -145,7 +147,8 @@ function Block({ id, data }: NodeProps<Card>) {
               <span>{i ? "否" : "是"}</span>
             </Handle>
           ))
-        : kind !== "output" && (
+        : kind !== "output" &&
+          kind !== "export" && (
             <Handle type="source" id="out" position={Position.Right} />
           )}
     </div>
@@ -325,7 +328,7 @@ function ConsolePane() {
       (step) =>
         step.status === "success" &&
         run.snapshot.nodes.some(
-          (n) => n.id === step.node && n.kind === "output",
+          (n) => n.id === step.node && ["output", "export"].includes(n.kind),
         ),
     ) ?? [];
   const value =
@@ -372,6 +375,7 @@ function ConsolePane() {
         <div className="grow" />
         {run ? (
           <div className="row meta">
+            <span>{sourceName[run.source]}</span>
             <span className={run.status}>{states[run.status]}</span>
             <span>
               {dirty || doc?.revision !== run.revision ? "历史 " : ""}v
@@ -427,6 +431,7 @@ function ConsolePane() {
           ) : (
             <div className="result">
               <pre data-testid="result">{output}</pre>
+              {run && value && <Downloads run={run} />}
               {value && (
                 <button
                   title="复制输出"
@@ -709,11 +714,25 @@ function App() {
         <button
           className="history"
           aria-label="运行历史"
-          onClick={() => show("history")}
+          onClick={async () => {
+            const id = s.doc!.id;
+            try {
+              const rows = await api<typeof s.history>(
+                "/workflows/" + id + "/runs",
+              );
+              if (use.getState().doc?.id === id) {
+                set({ history: rows });
+                show("history");
+              }
+            } catch (e) {
+              set({ error: (e as Error).message });
+            }
+          }}
         >
           <History />
           <span>运行历史</span>
         </button>
+        <Automation key={s.doc.id} fid={s.doc.id} />
         {s.active ? (
           <button
             className="cancel"
@@ -763,7 +782,7 @@ function App() {
                   <FilePlus2 />
                   从示例新建
                 </button>
-                <h4>M2 示例 · 创建副本</h4>
+                <h4>示例 · 创建副本</h4>
                 {examples.map((ex) => (
                   <button
                     key={ex.name}
@@ -799,7 +818,9 @@ function App() {
                     {new Date(r.started).toLocaleString("zh-CN", {
                       hour12: false,
                     })}{" "}
-                    <small>v{r.revision}</small>
+                    <small>
+                      {sourceName[r.source]} · v{r.revision}
+                    </small>
                     <ChevronRight />
                   </button>
                 ))}

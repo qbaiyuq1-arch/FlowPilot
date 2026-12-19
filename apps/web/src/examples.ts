@@ -27,6 +27,31 @@ function link(
 }
 export const examples: { name: string; graph: Graph }[] = [
   {
+    name: "自动化通知",
+    graph: {
+      nodes: [
+        point("start", "manual", 0, 0, {
+          value: '{"text":"来自 FlowPilot 的消息"}',
+        }),
+        point("message", "template", 1, 0, { value: "收到通知：{{ input }}" }),
+        point("file", "export", 2, 0, { format: "txt" }),
+      ],
+      edges: [link("start", "message"), link("message", "file")],
+    },
+  },
+  {
+    name: "AI 订单摘要",
+    graph: {
+      nodes: [
+        point("start", "manual", 0),
+        point("http", "http", 1),
+        point("ai", "ai", 2, 0.75),
+        point("file", "export", 3, 0.75, { format: "md" }),
+      ],
+      edges: [link("start", "http"), link("http", "ai"), link("ai", "file")],
+    },
+  },
+  {
     name: "订单条件分流",
     graph: {
       nodes: [

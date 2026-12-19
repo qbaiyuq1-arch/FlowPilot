@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import {
   MousePointerClick,
+  Sparkles,
+  FileDown,
   Globe2,
   Braces,
   SquareTerminal,
@@ -102,6 +104,22 @@ export const kinds = {
     color: "#f5b965",
     value: "1000",
   },
+  ai: {
+    name: "AI 文本生成",
+    icon: Sparkles,
+    en: "Chat Completions",
+    label: "选择模型连接",
+    color: "#be96ff",
+    value: "请总结以下内容：{{ input }}",
+  },
+  export: {
+    name: "文件导出",
+    icon: FileDown,
+    en: "Export",
+    label: "下载运行结果",
+    color: "#4bd4a6",
+    value: "",
+  },
 };
 export type Kind = keyof typeof kinds;
 export type Config = {
@@ -112,6 +130,9 @@ export type Config = {
   path?: string;
   op?: "gt" | "lt" | "eq" | "ne" | "ge" | "le" | "contains";
   retries?: number;
+  provider?: string | null;
+  model?: string;
+  format?: "json" | "md" | "txt";
 };
 export const ops = {
   eq: "等于",
@@ -146,6 +167,7 @@ export type Status =
   | "blocked"
   | "cancelled";
 export type Summary = {
+  source: "manual" | "cron" | "webhook";
   id: string;
   status: Status;
   revision: number;
@@ -336,11 +358,11 @@ export const useEditor = create<Editor>((set, get) => {
         if (seq !== request) return;
         const done = !busy(run);
         const wasLive = get().active === id;
-        const { started, revision, status, ms } = run;
+        const { started, revision, status, ms, source } = run;
         set({
           run,
           history: [
-            { id, started, revision, status, ms },
+            { id, started, revision, status, ms, source },
             ...get().history.filter((x) => x.id !== id),
           ]
             .sort((a, b) => b.started.localeCompare(a.started))
@@ -558,10 +580,20 @@ export const useEditor = create<Editor>((set, get) => {
       try {
         await save();
         const doc = get().doc!;
+        let payload;
+        try {
+          payload = JSON.parse(
+            doc.graph.nodes.find((n) => n.kind === "manual")?.value || "{}",
+          );
+        } catch {
+          throw Error("手动输入须为有效 JSON 对象");
+        }
+        if (!payload || typeof payload !== "object" || Array.isArray(payload))
+          throw Error("手动输入须为 JSON 对象");
         const { id } = await api<{ id: string }>(
           "/workflows/" + doc.id + "/runs",
           "POST",
-          { revision: doc.revision },
+          { revision: doc.revision, payload },
         );
         set({ active: id });
         await inspect(id);
