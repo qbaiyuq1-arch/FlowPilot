@@ -14,7 +14,18 @@ MAX_BYTES = 256 * 1024
 class Node(BaseModel):
     id: Key
     kind: Literal[
-        "manual", "http", "extract", "output", "if", "merge", "set", "template", "filter", "delay"
+        "manual",
+        "http",
+        "extract",
+        "output",
+        "if",
+        "merge",
+        "set",
+        "template",
+        "filter",
+        "delay",
+        "ai",
+        "export",
     ]
     name: Name
     x: FiniteFloat
@@ -24,6 +35,9 @@ class Node(BaseModel):
     path: str = Field(default="", max_length=256)
     op: Literal["eq", "ne", "gt", "ge", "lt", "le", "contains"] = "eq"
     retries: int = Field(default=0, ge=0, le=2)
+    provider: Key | None = None
+    model: str = Field(default="", max_length=120)
+    format: Literal["json", "txt", "md"] = "json"
 
 
 class Edge(BaseModel):
@@ -48,6 +62,8 @@ def references(text):
 
 
 def check_config(n: Node):
+    if n.kind == "ai" and (not n.provider or not n.model.strip() or not n.value.strip()):
+        raise ValueError("请选择模型连接，并填写模型名称与提示词")
     if n.kind in ("if", "filter") and n.path and not re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", n.path):
         raise ValueError("条件字段格式错误，请使用点号路径")
     if n.kind in ("http", "extract", "template") and not n.value.strip():
@@ -65,7 +81,7 @@ def validate(graph: Graph) -> list[Node]:
     if len(nodes) != len(graph.nodes):
         raise ValueError("节点 ID 重复")
     starts = [n for n in graph.nodes if n.kind == "manual"]
-    if len(starts) != 1 or not any(n.kind == "output" for n in graph.nodes):
+    if len(starts) != 1 or not any(n.kind in ("output", "export") for n in graph.nodes):
         raise ValueError("需要一个手动触发节点和至少一个输出节点")
     outgoing = {k: [] for k in nodes}
     incoming = {k: {} for k in nodes}
@@ -74,7 +90,7 @@ def validate(graph: Graph) -> list[Node]:
         if (
             a not in nodes
             or b not in nodes
-            or nodes[a].kind == "output"
+            or nodes[a].kind in ("output", "export")
             or nodes[b].kind == "manual"
         ):
             raise ValueError("连线端点或方向无效")
@@ -91,7 +107,7 @@ def validate(graph: Graph) -> list[Node]:
         check_config(n)
         if n.kind != "manual" and counts[n.id] < (2 if n.kind == "merge" else 1):
             raise ValueError(f"{n.name} 缺少输入连线")
-        if n.kind != "output" and not outgoing[n.id]:
+        if n.kind not in ("output", "export") and not outgoing[n.id]:
             raise ValueError(f"{n.name} 未连接下游节点")
         if n.kind == "if" and {e.sourceHandle for e in outgoing[n.id]} != {"true", "false"}:
             raise ValueError("条件节点需要连接是、否两个出口")
@@ -115,7 +131,7 @@ def validate(graph: Graph) -> list[Node]:
         parents = set(incoming[n.id].values())
         upstream = parents.union(*(ancestors[p] for p in parents))
         ancestors[n.id] = upstream
-        refs = references(n.value) if n.kind in {"set", "template", "if", "filter"} else []
+        refs = references(n.value) if n.kind in {"set", "template", "if", "filter", "ai"} else []
         if n.kind == "if" and n.path:
             refs.append(n.path)
         for ref in refs:

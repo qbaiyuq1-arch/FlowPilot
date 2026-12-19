@@ -1,0 +1,189 @@
+.publish {
+  color: var(--purple);
+  border: 1px solid #544879;
+  background: #2a243e;
+}
+.publish.live {
+  background: #17332d;
+  color: #70ddb9;
+  border-color: #255148;
+}
+.publish.ahead {
+  color: #fac37d;
+  background: #392e22;
+  border-color: #74512c;
+}
+.automate {
+  background: #1b1c23;
+  border: 1px solid #424352;
+  border-radius: 16px;
+  color: inherit;
+  width: min(568px, 94vw);
+  padding: 24px;
+  max-height: 92dvh;
+  box-shadow: 0 16px 90px #0008;
+  --accent: var(--purple);
+  overflow: auto;
+}
+.automate::backdrop {
+  background: #04060bb0;
+  backdrop-filter: blur(3px);
+}
+.automate strong {
+  font-size: 16px;
+}
+.automate fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.automate .versionLine,
+.schedule,
+.downloads {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.versionLine {
+  margin: 20px 0 0;
+  color: var(--purple);
+  font-size: 13px;
+}
+.versionLine span {
+  color: #78dec0;
+}
+.automate p {
+  margin: 8px 0 14px;
+  line-height: 1.7;
+}
+.trigger {
+  padding: 15px 16px;
+  border: 1px solid #363743;
+  background: #15161c;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.trigger label {
+  margin: 0;
+}
+.trigger label.row {
+  color: #e3e3f0;
+  cursor: pointer;
+  font-size: 14px;
+}
+.trigger label svg {
+  color: var(--purple);
+}
+.trigger input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0 0 0 auto;
+  accent-color: #9173f1;
+}
+.trigger label.rotate {
+  font-size: 13px;
+  color: var(--text);
+  margin-top: 12px;
+}
+.trigger p {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+.trigger p code {
+  display: inline;
+  color: #c5bcfc;
+}
+.trigger .hookurl {
+  user-select: all;
+}
+.schedule {
+  margin-top: 16px;
+}
+.schedule label {
+  flex: 1;
+}
+.schedule input,
+.schedule select {
+  height: 36px;
+  width: 100%;
+  padding: 0 10px;
+  border: 1px solid #393b4b;
+  background: #101116;
+  border-radius: 6px;
+  color: inherit;
+  display: block;
+  margin-top: 7px;
+}
+.hookurl {
+  padding: 10px;
+  background: #101116;
+  border-radius: 6px;
+  color: #c7bcfa;
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.actions {
+  margin-top: 16px;
+}
+.connect {
+  margin: -8px 0 18px;
+}
+.connect button {
+  border: 1px solid #38394b;
+}
+.downloads {
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 6px 8px;
+  gap: 5px;
+}
+.downloads a {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  text-decoration: none;
+  font: 12px monospace;
+  padding: 5px;
+  color: #b7a9ff;
+  border-radius: 5px;
+}
+.downloads a:hover {
+  background: #322c49;
+}
+.result {
+  align-items: flex-start;
+}
+.result pre {
+  min-width: 0;
+}
+@media (max-width: 1190px) {
+  header .publish span {
+    display: none;
+  }
+  header .name {
+    width: 15vw;
+  }
+}
+@media (max-width: 520px) {
+  header .name {
+    width: 56px;
+  }
+  header .primary {
+    font-size: 0;
+    gap: 0;
+  }
+  .downloads {
+    gap: 0;
+  }
+  .result {
+    flex-wrap: wrap;
+  }
+  .automate {
+    padding: 15px;
+  }
+}

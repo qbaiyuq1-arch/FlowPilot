@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { FlaskConical } from "lucide-react";
+import { ModelFields } from "./Automation";
 import { api, format, ops, useEditor, type Card, type Run } from "./model";
 
 function ReferencePicker({ node }: { node: Card }) {
@@ -47,6 +48,46 @@ function ReferencePicker({ node }: { node: Card }) {
 export function NodeConfig({ node }: { node: Card }) {
   const { kind, value, path, key, op, retries } = node.data;
   const config = useEditor((s) => s.config);
+  if (kind === "manual")
+    return (
+      <label>
+        手动测试输入 (JSON)
+        <textarea
+          value={value}
+          maxLength={2048}
+          placeholder="{}"
+          onChange={(e) => config("value", e.target.value)}
+        />
+        <p>
+          仅手动运行使用。Webhook 使用请求体，定时任务传入
+          scheduled_at。请勿输入密钥。
+        </p>
+      </label>
+    );
+  if (kind === "ai")
+    return (
+      <>
+        <ModelFields node={node} />
+        <ReferencePicker node={node} />
+      </>
+    );
+  if (kind === "export")
+    return (
+      <label>
+        文件类型
+        <select
+          value={node.data.format ?? "json"}
+          onChange={(e) => config("format", e.target.value)}
+        >
+          <option value="json">JSON</option>
+          <option value="txt">纯文本 TXT</option>
+          <option value="md">Markdown</option>
+        </select>
+        <p>
+          结果保存在运行历史。成功后可在「最终输出」下载，不会自动写入电脑目录。
+        </p>
+      </label>
+    );
   if (kind === "http")
     return (
       <label>
@@ -242,7 +283,9 @@ export function Debugger({ node }: { node: Card }) {
       <p>
         仅执行当前节点，不触发上下游、不写入历史。
         {run ? "已从运行快照 v" + run.revision + " 预填可用数据。" : ""}
-        {node.data.kind === "http" ? "将发出真实请求。" : ""}
+        {["http", "ai"].includes(node.data.kind)
+          ? "将发出真实请求，可能产生费用。"
+          : ""}
       </p>
       <label>
         调试输入 (JSON)

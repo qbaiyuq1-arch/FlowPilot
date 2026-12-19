@@ -49,7 +49,8 @@ async def persist(*stmts):
 
 
 class Job:
-    def __init__(self, rid, graph, order):
+    def __init__(self, rid, graph, order, payload=None):
+        self.payload = payload
         self.id = rid
         self.graph = graph
         self.order = order
@@ -73,7 +74,7 @@ class Job:
         async with limit:
             await persist(self.row.values(status="running"))
             publish(self.id, "running")
-            return await dispatch(self.graph, self.order, self.report, request)
+            return await dispatch(self.graph, self.order, self.report, request, self.payload)
 
     async def finish(self):
         start = perf_counter()
